@@ -28,6 +28,11 @@
 @keyframes jolt{0%{transform:none}8%{transform:scale(1.05,.94)}24%{transform:scale(.99,1.02)}40%{transform:none}55%{transform:scale(1.025,.97)}75%{transform:scale(.995,1.01)}100%{transform:none}}
 @keyframes travel{0%{transform:translate(0,0);opacity:0}8%{transform:translate(0,0);opacity:1;animation-timing-function:cubic-bezier(.5,0,1,.6)}20.5%{transform:translate(0,100px);animation-timing-function:linear}38%{transform:translate(-96px,0)}50.5%{transform:translate(-96px,100px);opacity:1}54%{transform:translate(-96px,100px);opacity:0}100%{transform:translate(-96px,100px);opacity:0}}
 @keyframes hop{0%{transform:translateY(0) scale(1,1);animation-timing-function:ease-out}3%{transform:translateY(0) scale(1.18,.82);animation-timing-function:ease-out}8%{transform:translateY(-16px) scale(.95,1.08);animation-timing-function:cubic-bezier(.5,0,1,.6)}15%{transform:translateY(0) scale(1.1,.9);animation-timing-function:ease-out}20%{transform:translateY(0) scale(1,1)}100%{transform:translateY(0) scale(1,1)}}
+.signal{fill:none;stroke:#FFB020;stroke-width:6;stroke-linecap:round;opacity:0;pointer-events:none}.landing-pulse{fill:none;stroke:#FFB020;stroke-width:4;opacity:0;pointer-events:none}
+@keyframes landing-pulse{0%{opacity:0;transform:scale(.75)}18%{opacity:.38}100%{opacity:0;transform:scale(1.35)}}
+@keyframes signal-right{0%,7%,22%,100%{opacity:0}10%,19%{opacity:.55}}
+@keyframes signal-diagonal{0%,19%,40%,100%{opacity:0}23%,36%{opacity:.55}}
+@keyframes signal-left{0%,37%,53%,100%{opacity:0}41%,49%{opacity:.55}}
 @media (prefers-reduced-motion:no-preference){
 .n-draw{stroke-dasharray:1;animation:draw .8s ease-out .6s both}
 .nd{transform-box:fill-box;transform-origin:center;animation:pop .4s ease-out both}
@@ -35,6 +40,8 @@
 .node{transform-box:fill-box;transform-origin:50% 100%;animation:drop 1.4s linear 1.5s both,hop 4s linear 3s infinite}
 .hero-n{transform-origin:50% 90%;animation:jolt .9s ease-out 2.1s}
 .pkt{opacity:0;animation:travel 4s linear 3s infinite;animation-fill-mode:backwards}
+.landing-pulse{transform-box:fill-box;transform-origin:center;animation:landing-pulse .65s ease-out 2.08s both}
+.signal{animation-duration:4s;animation-timing-function:linear;animation-delay:3s;animation-iteration-count:infinite;animation-fill-mode:backwards}.signal-right{animation-name:signal-right}.signal-diagonal{animation-name:signal-diagonal}.signal-left{animation-name:signal-left}
 .logo .amb{animation:drop 1.4s linear .2s both}
 .logo:hover .amb{animation:hop 1s linear 1}
 }

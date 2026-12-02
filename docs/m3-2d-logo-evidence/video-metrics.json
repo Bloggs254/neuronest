@@ -1,0 +1,41 @@
+{
+  "capturedAt": "2026-12-02T08:45:41.662Z",
+  "results": [
+    {
+      "name": "desktop",
+      "width": 1280,
+      "height": 720,
+      "errors": [],
+      "metrics": {
+        "frames": 231,
+        "averageInterval": 31.248917748917748,
+        "p95Interval": 31.699999999999818,
+        "longFrames": 0,
+        "maxOpacity": {
+          ".signal-right": 0.55,
+          ".signal-diagonal": 0.55,
+          ".signal-left": 0.55
+        },
+        "overflow": 0
+      }
+    },
+    {
+      "name": "mobile",
+      "width": 390,
+      "height": 844,
+      "errors": [],
+      "metrics": {
+        "frames": 231,
+        "averageInterval": 31.251515151515154,
+        "p95Interval": 31.799999999999727,
+        "longFrames": 0,
+        "maxOpacity": {
+          ".signal-right": 0.55,
+          ".signal-diagonal": 0.55,
+          ".signal-left": 0.55
+        },
+        "overflow": 0
+      }
+    }
+  ]
+}

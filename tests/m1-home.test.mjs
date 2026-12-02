@@ -58,11 +58,13 @@ test('N geometry and supplied CSS-only motion sequence respect the brand and fal
   assert.match(hero, /M52 150 V50 L148 150 V50/);
   assert.match(hero, /stroke-width="16"/);
   assert.equal([...hero.matchAll(/r="20"/g)].length,4);
+  assert.equal([...hero.matchAll(/class="signal /g)].length,3);
+  assert.match(hero,/class="landing-pulse"/);
   assert.match(html,/class="wrap header-row hdr-in"/);
   assert.match(html,/class="amb"/);
   const css = read('assets/css/site.css');
   assert.match(css, /prefers-reduced-motion:reduce/);
-  for(const name of ['draw','pop','drop','jolt','travel','hop','hdr-shrink','leave','catch'])assert.match(css,new RegExp(`@keyframes ${name}\\{`));
+  for(const name of ['draw','pop','drop','jolt','travel','hop','landing-pulse','signal-right','signal-diagonal','signal-left','hdr-shrink','leave','catch'])assert.match(css,new RegExp(`@keyframes ${name}\\{`));
   assert.match(css, /@supports \(animation-timeline:view\(\)\)/);
   assert.match(css, /\.pkt\{display:none\}/);
   assert.match(css, /\.nd\{[^}]*animation:pop \.4s ease-out both\}/);
@@ -71,6 +73,9 @@ test('N geometry and supplied CSS-only motion sequence respect the brand and fal
   assert.match(css, /\.node\{[^}]*animation:drop 1\.4s linear 1\.5s both,hop 4s linear 3s infinite\}/);
   assert.match(css, /\.hero-n\{[^}]*animation:jolt \.9s ease-out 2\.1s\}/);
   assert.match(css, /\.pkt\{opacity:0;animation:travel 4s linear 3s infinite;animation-fill-mode:backwards\}/);
+  assert.match(css,/\.landing-pulse\{[^}]*animation:landing-pulse \.65s ease-out 2\.08s both\}/);
+  assert.match(css,/\.signal\{animation-duration:4s;animation-timing-function:linear;animation-delay:3s;animation-iteration-count:infinite;animation-fill-mode:backwards\}/);
+  assert.match(css,/\.signal\{[^}]*opacity:0[^}]*\}\.landing-pulse\{[^}]*opacity:0/);
   assert.doesNotMatch(css, /\.hero-n:hover|\.logo:hover svg/);
   assert.doesNotMatch(css, /\.hero-n\{[^}]*(?:cursor:pointer|transition:transform)/);
   for(const rule of css.matchAll(/\.logo:hover \.amb\{([^}]*)\}/g))assert.doesNotMatch(rule[1],/transform|scale|rotate/);
