@@ -29,23 +29,16 @@
 @keyframes travel{0%{transform:translate(0,0);opacity:0}8%{transform:translate(0,0);opacity:1;animation-timing-function:cubic-bezier(.5,0,1,.6)}20.5%{transform:translate(0,100px);animation-timing-function:linear}38%{transform:translate(-96px,0)}50.5%{transform:translate(-96px,100px);opacity:1}54%{transform:translate(-96px,100px);opacity:0}100%{transform:translate(-96px,100px);opacity:0}}
 @keyframes hop{0%{transform:translateY(0) scale(1,1);animation-timing-function:ease-out}3%{transform:translateY(0) scale(1.18,.82);animation-timing-function:ease-out}8%{transform:translateY(-16px) scale(.95,1.08);animation-timing-function:cubic-bezier(.5,0,1,.6)}15%{transform:translateY(0) scale(1.1,.9);animation-timing-function:ease-out}20%{transform:translateY(0) scale(1,1)}100%{transform:translateY(0) scale(1,1)}}
 @media (prefers-reduced-motion:no-preference){
-.n-draw{stroke-dasharray:1;animation:draw 1s ease-out .2s both}
-.nd{transform-box:fill-box;transform-origin:center;animation:pop .5s ease-out both}
-.nd1{animation-delay:.2s}.nd2{animation-delay:.6s}.nd3{animation-delay:1s}
-.node{transform-box:fill-box;transform-origin:50% 100%;animation:drop 1.4s linear 1.2s both,hop 4s linear 2.6s infinite}
-.hero-n{transform-origin:50% 90%;animation:jolt .9s ease-out 1.8s}
-.pkt{opacity:0;animation:travel 4s linear 2.6s infinite;animation-fill-mode:backwards}
+.n-draw{stroke-dasharray:1;animation:draw .8s ease-out .6s both}
+.nd{transform-box:fill-box;transform-origin:center;animation:pop .4s ease-out both}
+.nd1{animation-delay:.1s}.nd2{animation-delay:.3s}.nd3{animation-delay:.5s}
+.node{transform-box:fill-box;transform-origin:50% 100%;animation:drop 1.4s linear 1.5s both,hop 4s linear 3s infinite}
+.hero-n{transform-origin:50% 90%;animation:jolt .9s ease-out 2.1s}
+.pkt{opacity:0;animation:travel 4s linear 3s infinite;animation-fill-mode:backwards}
 .logo .amb{animation:drop 1.4s linear .2s both}
 .logo:hover .amb{animation:hop 1s linear 1}
 }
-.logo svg{transition:transform .3s cubic-bezier(.2,.7,.2,1)}
-.logo .amb{transform-box:fill-box;transform-origin:50% 100%;transition:transform .3s cubic-bezier(.2,.7,.2,1)}
-.logo:hover svg{transform:rotate(-6deg)}
-.logo:hover .amb{transform:scale(1.4)}
-.hero-n{cursor:pointer;transition:transform .4s cubic-bezier(.2,.7,.2,1)}
-.hero-n:hover{transform:scale(1.08) rotate(-6deg)}
-.hero-n:hover .node{animation:none;transform:scale(1.4)}
-.hero-n:hover .pkt{animation-duration:2s}
+.logo .amb{transform-box:fill-box;transform-origin:50% 100%}
 @supports (animation-timeline:view()){
 @media (prefers-reduced-motion:no-preference){
 .page{timeline-scope:--hero}
@@ -62,6 +55,6 @@
 @media (prefers-reduced-motion:reduce){.pkt{display:none}}
 @keyframes drop-compact{0%{transform:translateY(-24px) scale(1);opacity:0;animation-timing-function:cubic-bezier(.5,0,1,.6)}10%{opacity:1}42%{transform:translateY(0) scale(1);animation-timing-function:linear}48%{transform:translateY(0) scale(1.22,.78);animation-timing-function:cubic-bezier(0,.4,.5,1)}63%{transform:translateY(-14px) scale(.96,1.07);animation-timing-function:cubic-bezier(.5,0,1,.6)}78%{transform:translateY(0) scale(1);animation-timing-function:linear}83%{transform:translateY(0) scale(1.1,.9);animation-timing-function:cubic-bezier(0,.4,.5,1)}91%{transform:translateY(-4px) scale(1);animation-timing-function:cubic-bezier(.5,0,1,.6)}100%{transform:translateY(0) scale(1);opacity:1}}
 @media(max-width:760px){h1,h2{letter-spacing:-.035em}h1{line-height:1.08}.hero-copy p{line-height:1.55}}
-@media(max-width:760px) and (prefers-reduced-motion:no-preference){.hero-vis .node{animation:drop-compact 1.25s linear 1.2s both,hop 4s linear 2.45s infinite}}
+@media(max-width:760px) and (prefers-reduced-motion:no-preference){.hero-vis .node{animation:drop-compact 1.25s linear 1.5s both,hop 4s linear 3s infinite}}
 @media(min-width:761px) and (max-width:960px){.hero-vis{width:180px;bottom:30px}}
 @media(min-width:961px){.hero-vis{position:static;width:80%;max-width:440px;align-self:center;justify-self:end}}

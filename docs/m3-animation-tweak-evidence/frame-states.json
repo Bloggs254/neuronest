@@ -1,0 +1,585 @@
+{
+  "capturedAt": "2026-12-02T08:20:37.452Z",
+  "frames": [
+    {
+      "label": "01-0.3s-nodes",
+      "atMs": 300,
+      "values": {
+        ".hero-vis": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "leave",
+          "animationDuration": "auto",
+          "animationDelay": "0s",
+          "animationFillMode": "both"
+        },
+        ".hero-n": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0px",
+          "animationName": "jolt",
+          "animationDuration": "0.9s",
+          "animationDelay": "2.1s",
+          "animationFillMode": "none"
+        },
+        ".n-draw": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "1px",
+          "animationName": "draw",
+          "animationDuration": "0.8s",
+          "animationDelay": "0.6s",
+          "animationFillMode": "both"
+        },
+        ".nd1": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.1s",
+          "animationFillMode": "both"
+        },
+        ".nd2": {
+          "opacity": 0.711122,
+          "transform": "matrix(1.10131, 0, 0, 1.10131, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.3s",
+          "animationFillMode": "both"
+        },
+        ".nd3": {
+          "opacity": 0.0418254,
+          "transform": "matrix(0.449663, 0, 0, 0.449663, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.5s",
+          "animationFillMode": "both"
+        },
+        ".node": {
+          "opacity": 0,
+          "transform": "matrix(1, 0, 0, 1, 0, -200)",
+          "strokeDashoffset": "0px",
+          "animationName": "drop, hop",
+          "animationDuration": "1.4s, 4s",
+          "animationDelay": "1.5s, 3s",
+          "animationFillMode": "both, none"
+        },
+        ".pkt": {
+          "opacity": 0,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "travel",
+          "animationDuration": "4s",
+          "animationDelay": "3s",
+          "animationFillMode": "backwards"
+        }
+      },
+      "errors": []
+    },
+    {
+      "label": "02-0.8s-connect",
+      "atMs": 800,
+      "values": {
+        ".hero-vis": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "leave",
+          "animationDuration": "auto",
+          "animationDelay": "0s",
+          "animationFillMode": "both"
+        },
+        ".hero-n": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0px",
+          "animationName": "jolt",
+          "animationDuration": "0.9s",
+          "animationDelay": "2.1s",
+          "animationFillMode": "none"
+        },
+        ".n-draw": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0.387023px",
+          "animationName": "draw",
+          "animationDuration": "0.8s",
+          "animationDelay": "0.6s",
+          "animationFillMode": "both"
+        },
+        ".nd1": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.1s",
+          "animationFillMode": "both"
+        },
+        ".nd2": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.3s",
+          "animationFillMode": "both"
+        },
+        ".nd3": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.5s",
+          "animationFillMode": "both"
+        },
+        ".node": {
+          "opacity": 0,
+          "transform": "matrix(1, 0, 0, 1, 0, -200)",
+          "strokeDashoffset": "0px",
+          "animationName": "drop, hop",
+          "animationDuration": "1.4s, 4s",
+          "animationDelay": "1.5s, 3s",
+          "animationFillMode": "both, none"
+        },
+        ".pkt": {
+          "opacity": 0,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "travel",
+          "animationDuration": "4s",
+          "animationDelay": "3s",
+          "animationFillMode": "backwards"
+        }
+      },
+      "errors": []
+    },
+    {
+      "label": "03-1.2s-lines",
+      "atMs": 1200,
+      "values": {
+        ".hero-vis": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "leave",
+          "animationDuration": "auto",
+          "animationDelay": "0s",
+          "animationFillMode": "both"
+        },
+        ".hero-n": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0px",
+          "animationName": "jolt",
+          "animationDuration": "0.9s",
+          "animationDelay": "2.1s",
+          "animationFillMode": "none"
+        },
+        ".n-draw": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0.0132144px",
+          "animationName": "draw",
+          "animationDuration": "0.8s",
+          "animationDelay": "0.6s",
+          "animationFillMode": "both"
+        },
+        ".nd1": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.1s",
+          "animationFillMode": "both"
+        },
+        ".nd2": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.3s",
+          "animationFillMode": "both"
+        },
+        ".nd3": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.5s",
+          "animationFillMode": "both"
+        },
+        ".node": {
+          "opacity": 0,
+          "transform": "matrix(1, 0, 0, 1, 0, -200)",
+          "strokeDashoffset": "0px",
+          "animationName": "drop, hop",
+          "animationDuration": "1.4s, 4s",
+          "animationDelay": "1.5s, 3s",
+          "animationFillMode": "both, none"
+        },
+        ".pkt": {
+          "opacity": 0,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "travel",
+          "animationDuration": "4s",
+          "animationDelay": "3s",
+          "animationFillMode": "backwards"
+        }
+      },
+      "errors": []
+    },
+    {
+      "label": "04-1.6s-ball-drop",
+      "atMs": 1600,
+      "values": {
+        ".hero-vis": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "leave",
+          "animationDuration": "auto",
+          "animationDelay": "0s",
+          "animationFillMode": "both"
+        },
+        ".hero-n": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0px",
+          "animationName": "jolt",
+          "animationDuration": "0.9s",
+          "animationDelay": "2.1s",
+          "animationFillMode": "none"
+        },
+        ".n-draw": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0px",
+          "animationName": "draw",
+          "animationDuration": "0.8s",
+          "animationDelay": "0.6s",
+          "animationFillMode": "both"
+        },
+        ".nd1": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.1s",
+          "animationFillMode": "both"
+        },
+        ".nd2": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.3s",
+          "animationFillMode": "both"
+        },
+        ".nd3": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.5s",
+          "animationFillMode": "both"
+        },
+        ".node": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, -184.041)",
+          "strokeDashoffset": "0px",
+          "animationName": "drop, hop",
+          "animationDuration": "1.4s, 4s",
+          "animationDelay": "1.5s, 3s",
+          "animationFillMode": "both, none"
+        },
+        ".pkt": {
+          "opacity": 0,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "travel",
+          "animationDuration": "4s",
+          "animationDelay": "3s",
+          "animationFillMode": "backwards"
+        }
+      },
+      "errors": []
+    },
+    {
+      "label": "05-2.2s-bounce-jolt",
+      "atMs": 2200,
+      "values": {
+        ".hero-vis": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "leave",
+          "animationDuration": "auto",
+          "animationDelay": "0s",
+          "animationFillMode": "both"
+        },
+        ".hero-n": {
+          "opacity": 1,
+          "transform": "matrix(0.992728, 0, 0, 1.01454, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "jolt",
+          "animationDuration": "0.9s",
+          "animationDelay": "2.1s",
+          "animationFillMode": "none"
+        },
+        ".n-draw": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0px",
+          "animationName": "draw",
+          "animationDuration": "0.8s",
+          "animationDelay": "0.6s",
+          "animationFillMode": "both"
+        },
+        ".nd1": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.1s",
+          "animationFillMode": "both"
+        },
+        ".nd2": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.3s",
+          "animationFillMode": "both"
+        },
+        ".nd3": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.5s",
+          "animationFillMode": "both"
+        },
+        ".node": {
+          "opacity": 1,
+          "transform": "matrix(0.944272, 0, 0, 1.09523, 0, -37.5225)",
+          "strokeDashoffset": "0px",
+          "animationName": "drop, hop",
+          "animationDuration": "1.4s, 4s",
+          "animationDelay": "1.5s, 3s",
+          "animationFillMode": "both, none"
+        },
+        ".pkt": {
+          "opacity": 0,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "travel",
+          "animationDuration": "4s",
+          "animationDelay": "3s",
+          "animationFillMode": "backwards"
+        }
+      },
+      "errors": []
+    },
+    {
+      "label": "06-3.2s-hop-dot",
+      "atMs": 3200,
+      "values": {
+        ".hero-vis": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "leave",
+          "animationDuration": "auto",
+          "animationDelay": "0s",
+          "animationFillMode": "both"
+        },
+        ".hero-n": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0px",
+          "animationName": "jolt",
+          "animationDuration": "0.9s",
+          "animationDelay": "2.1s",
+          "animationFillMode": "none"
+        },
+        ".n-draw": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0px",
+          "animationName": "draw",
+          "animationDuration": "0.8s",
+          "animationDelay": "0.6s",
+          "animationFillMode": "both"
+        },
+        ".nd1": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.1s",
+          "animationFillMode": "both"
+        },
+        ".nd2": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.3s",
+          "animationFillMode": "both"
+        },
+        ".nd3": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.5s",
+          "animationFillMode": "both"
+        },
+        ".node": {
+          "opacity": 1,
+          "transform": "matrix(0.952579, 0, 0, 1.07691, 0, -15.725)",
+          "strokeDashoffset": "0px",
+          "animationName": "drop, hop",
+          "animationDuration": "1.4s, 4s",
+          "animationDelay": "1.5s, 3s",
+          "animationFillMode": "both, none"
+        },
+        ".pkt": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0.547628)",
+          "strokeDashoffset": "0px",
+          "animationName": "travel",
+          "animationDuration": "4s",
+          "animationDelay": "3s",
+          "animationFillMode": "backwards"
+        }
+      },
+      "errors": []
+    },
+    {
+      "label": "07-4.0s-travel",
+      "atMs": 4000,
+      "values": {
+        ".hero-vis": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "leave",
+          "animationDuration": "auto",
+          "animationDelay": "0s",
+          "animationFillMode": "both"
+        },
+        ".hero-n": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0px",
+          "animationName": "jolt",
+          "animationDuration": "0.9s",
+          "animationDelay": "2.1s",
+          "animationFillMode": "none"
+        },
+        ".n-draw": {
+          "opacity": 1,
+          "transform": "none",
+          "strokeDashoffset": "0px",
+          "animationName": "draw",
+          "animationDuration": "0.8s",
+          "animationDelay": "0.6s",
+          "animationFillMode": "both"
+        },
+        ".nd1": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.1s",
+          "animationFillMode": "both"
+        },
+        ".nd2": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.3s",
+          "animationFillMode": "both"
+        },
+        ".nd3": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "pop",
+          "animationDuration": "0.4s",
+          "animationDelay": "0.5s",
+          "animationFillMode": "both"
+        },
+        ".node": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, 0, 0)",
+          "strokeDashoffset": "0px",
+          "animationName": "drop, hop",
+          "animationDuration": "1.4s, 4s",
+          "animationDelay": "1.5s, 3s",
+          "animationFillMode": "both, none"
+        },
+        ".pkt": {
+          "opacity": 1,
+          "transform": "matrix(1, 0, 0, 1, -36.161, 62.3323)",
+          "strokeDashoffset": "0px",
+          "animationName": "travel",
+          "animationDuration": "4s",
+          "animationDelay": "3s",
+          "animationFillMode": "backwards"
+        }
+      },
+      "errors": []
+    },
+    {
+      "label": "08-header-hover-bounce",
+      "atMs": 1880,
+      "values": {
+        "svgTransform": "none",
+        "ambAnimation": "hop",
+        "ambTransform": "matrix(0.977194, 0, 0, 1.04737, 0, -13.0993)"
+      }
+    },
+    {
+      "label": "09-hero-hover-still",
+      "atMs": 4280,
+      "values": {
+        "transform": "none",
+        "cursor": "auto"
+      }
+    },
+    {
+      "label": "reduced-motion",
+      "atMs": 0,
+      "values": {
+        "heroAnimation": "none",
+        "nodeAnimation": "none",
+        "nodeOpacity": "1",
+        "pktDisplay": "none"
+      }
+    }
+  ]
+}

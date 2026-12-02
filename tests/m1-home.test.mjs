@@ -65,10 +65,17 @@ test('N geometry and supplied CSS-only motion sequence respect the brand and fal
   for(const name of ['draw','pop','drop','jolt','travel','hop','hdr-shrink','leave','catch'])assert.match(css,new RegExp(`@keyframes ${name}\\{`));
   assert.match(css, /@supports \(animation-timeline:view\(\)\)/);
   assert.match(css, /\.pkt\{display:none\}/);
-  assert.match(css, /\.pkt\{opacity:0;animation:travel 4s linear 2\.6s infinite;animation-fill-mode:backwards\}/);
-  assert.match(css, /\.hero-n:hover\{transform:scale\(1\.08\) rotate\(-6deg\)\}/);
+  assert.match(css, /\.nd\{[^}]*animation:pop \.4s ease-out both\}/);
+  assert.match(css, /\.nd1\{animation-delay:\.1s\}\.nd2\{animation-delay:\.3s\}\.nd3\{animation-delay:\.5s\}/);
+  assert.match(css, /\.n-draw\{stroke-dasharray:1;animation:draw \.8s ease-out \.6s both\}/);
+  assert.match(css, /\.node\{[^}]*animation:drop 1\.4s linear 1\.5s both,hop 4s linear 3s infinite\}/);
+  assert.match(css, /\.hero-n\{[^}]*animation:jolt \.9s ease-out 2\.1s\}/);
+  assert.match(css, /\.pkt\{opacity:0;animation:travel 4s linear 3s infinite;animation-fill-mode:backwards\}/);
+  assert.doesNotMatch(css, /\.hero-n:hover|\.logo:hover svg/);
+  assert.doesNotMatch(css, /\.hero-n\{[^}]*(?:cursor:pointer|transition:transform)/);
+  for(const rule of css.matchAll(/\.logo:hover \.amb\{([^}]*)\}/g))assert.doesNotMatch(rule[1],/transform|scale|rotate/);
   assert.match(css, /@keyframes drop-compact\{/);
-  assert.match(css, /\.hero-vis \.node\{animation:drop-compact 1\.25s linear 1\.2s both,hop 4s linear 2\.45s infinite\}/);
+  assert.match(css, /\.hero-vis \.node\{animation:drop-compact 1\.25s linear 1\.5s both,hop 4s linear 3s infinite\}/);
   assert.doesNotMatch(css, /url\([^)]*(?:gsap|animation)/i);
 });
 test('mobile navigation is closed on first paint and expands without covering the hero',()=>{

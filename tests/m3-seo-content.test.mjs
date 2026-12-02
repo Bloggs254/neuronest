@@ -69,7 +69,7 @@ test('brand icons, manifest, social image and self-hosted fonts are complete',()
 });
 
 test('header amber node has load, hover and scroll animations with reduced-motion gating',()=>{
-  const css=read('assets/css/site.css');assert.match(css,/\.logo svg\{[^}]*overflow:visible/);assert.match(css,/\.logo \.amb\{animation:drop 1\.4s linear \.2s both\}/);assert.match(css,/\.logo:hover \.amb\{animation:hop 1s linear 1\}/);assert.match(css,/animation:drop 1\.4s linear \.2s both,catch linear/);assert.match(css,/animation-timeline:auto,--hero/);assert.match(css,/@media \(prefers-reduced-motion:no-preference\)/);assert.match(css,/\.logo \.amb\{transform-box:fill-box;transform-origin:50% 100%/);
+  const css=read('assets/css/site.css');assert.match(css,/\.logo svg\{[^}]*overflow:visible/);assert.match(css,/\.logo \.amb\{animation:drop 1\.4s linear \.2s both\}/);assert.match(css,/\.logo:hover \.amb\{animation:hop 1s linear 1\}/);assert.match(css,/animation:drop 1\.4s linear \.2s both,catch linear/);assert.match(css,/animation-timeline:auto,--hero/);assert.match(css,/@media \(prefers-reduced-motion:no-preference\)/);assert.match(css,/\.logo \.amb\{transform-box:fill-box;transform-origin:50% 100%/);assert.doesNotMatch(css,/\.logo:hover svg|\.hero-n:hover/);for(const rule of css.matchAll(/\.logo:hover \.amb\{([^}]*)\}/g)){assert.match(rule[1],/animation:hop 1s linear 1/);assert.doesNotMatch(rule[1],/transform|scale|rotate/)}
 });
 
 test('security contacts remain unpublished',()=>{
