@@ -4,6 +4,12 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 const read = name => readFileSync(new URL('../dist/' + name, import.meta.url), 'utf8');
 const html = read('index.html');
+const approvedAboutCopy = [
+  'NeuroNest builds websites, AI assistants and business systems for small and growing businesses in Kenya and East Africa.',
+  'We start with what wins customers: a fast website that works on a phone, clear prices and an easy way to reach you. From there we add AI assistants and systems that cut repeated work and show you your stock, sales and records.',
+  'We use AI-assisted development, and a person plans, reviews and tests every build before it goes live.',
+  'NeuroNest is an independent brand in development. We take on a small number of projects at a time and tell you early if something is beyond what we can deliver well.'
+];
 
 test('M1 section order, anchors and five service URLs remain explicit in static HTML', () => {
   const sequence = ['hero-title','intro-title','solutions','packages','work','how-we-work','why-neuronest','guides','about','faq','contact'];
@@ -29,7 +35,10 @@ test('provisional commercial details and project status are unambiguous', () => 
   assert.doesNotMatch(html, /55,000|25,000|30,000|50,000|5,000 a month/);
   assert.match(html, /Indicative website packages/);
   assert.match(html, /Final scope and quotation/);
-  assert.match(html, /\[TODO: approved About copy\]/);
+  const about = html.match(/<section class="band soft anchor" id="about"[\s\S]*?<\/section>/)?.[0] || '';
+  assert.match(about, /<h2 id="about-title">About NeuroNest<\/h2>/);
+  assert.deepEqual([...about.matchAll(/<p>([^<]+)<\/p>/g)].map(match => match[1]), approvedAboutCopy);
+  assert.doesNotMatch(about, /\[TODO: approved About copy\]/);
   assert.match(html, /In development/);
   assert.match(html, /Concept, not a client project/);
   assert.match(html, /<a[^>]+href="guides\/">Guides<\/a>/);

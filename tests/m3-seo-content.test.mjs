@@ -10,6 +10,8 @@ const config=JSON.parse(readFileSync(resolve(project,'config/site.json'),'utf8')
 const read=name=>readFileSync(resolve(root,name),'utf8');
 function pages(dir=root){return readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?pages(resolve(dir,e.name)):e.name.endsWith('.html')?[resolve(dir,e.name)]:[])}
 const guideSlugs=['stock-going-missing','profitable-but-no-cash','run-your-shop-remotely','stock-count-mismatch','ai-for-supermarkets'];
+const approvedOrganizationDescription='NeuroNest builds websites, AI assistants and business systems for small and growing businesses in Kenya and East Africa.';
+const supersededFounderWording=/I am the founder|four years in finance|internet service provider|not an engineer|not named on this page/i;
 
 test('all pages carry unique metadata derived from the configured site URL',()=>{
   const htmlFiles=pages();assert.equal(htmlFiles.length,23);const titles=new Set(),descriptions=new Set();
@@ -44,7 +46,14 @@ test('JSON-LD is valid and contains only approved Organization and Service facts
   const structured=[];for(const file of pages())for(const match of readFileSync(file,'utf8').matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/g))structured.push({file,value:JSON.parse(match[1])});
   assert.equal(structured.length,6);assert.deepEqual(new Set(structured.map(item=>item.value['@type'])),new Set(['Organization','Service']));
   for(const item of structured){const serial=JSON.stringify(item.value);for(const key of ['address','telephone','email','aggregateRating','review','founder','foundingDate','numberOfEmployees'])assert.ok(!serial.includes(`"${key}"`),`${item.file}: ${key}`);assert.equal(item.value['@context'],'https://schema.org')}
+  const organization=structured.find(item=>item.value['@type']==='Organization')?.value;
+  assert.equal(organization?.description,approvedOrganizationDescription);
+  assert.doesNotMatch(organization.description,/\b(?:company|firm)\b/i);
   assert.equal(config.localBusinessAddress,'[TODO: address for LocalBusiness schema]');
+});
+
+test('built pages contain no superseded founder wording',()=>{
+  for(const file of pages())assert.doesNotMatch(readFileSync(file,'utf8'),supersededFounderWording,relative(root,file));
 });
 
 test('search verification and production domain remain explicit one-value configuration markers',()=>{
