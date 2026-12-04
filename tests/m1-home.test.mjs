@@ -5,10 +5,10 @@ import { createHash } from 'node:crypto';
 const read = name => readFileSync(new URL('../dist/' + name, import.meta.url), 'utf8');
 const html = read('index.html');
 const approvedAboutCopy = [
-  'NeuroNest builds websites, AI assistants and business systems for small and growing businesses in Kenya and East Africa.',
-  'We start with what wins customers: a fast website that works on a phone, clear prices and an easy way to reach you. From there we add AI assistants and systems that cut repeated work and show you your stock, sales and records.',
-  'We use AI-assisted development, and a person plans, reviews and tests every build before it goes live.',
-  'NeuroNest is an independent brand in development. We take on a small number of projects at a time and tell you early if something is beyond what we can deliver well.'
+  "NeuroNest is a Kenyan technology brand that helps businesses get found, answer customers faster and see what's happening in their business.",
+  "We build websites, AI assistants and business systems for small and growing businesses across Kenya and East Africa. We start with what wins customers: a fast website that works on a phone, clear prices and an easy way to reach you. Then we add the tools that save you time.",
+  "We use the best tools available, AI included, to build faster. The thinking stays with us. A person listens to what your business needs, plans the build, checks every page and answers your questions after launch.",
+  "NeuroNest is an independent brand in development. We take on a small number of projects at a time, and we tell you early if something is beyond what we can deliver well."
 ];
 
 test('M1 section order, anchors and five service URLs remain explicit in static HTML', () => {
@@ -45,6 +45,14 @@ test('provisional commercial details and project status are unambiguous', () => 
   assert.doesNotMatch(html, /Bloggs|Joe|Follow on X/);
   assert.match(html, /<script type="application\/ld\+json">/);
 });
+test('the approved AI FAQ appears exactly once as the second item', () => {
+  const section = html.match(/<section[^>]+id="faq"[\s\S]*?<\/section>/)?.[0] || '';
+  const items = [...section.matchAll(/<details><summary>([^<]+)<\/summary><p>([^<]+)<\/p><\/details>/g)];
+  assert.equal(items[0]?.[1], 'Do I need to know exactly what I want?');
+  assert.deepEqual(items[1]?.slice(1), ["Do you use AI to build websites?", "Yes. We use AI tools to work faster, and a person plans, reviews and tests every build. You deal with a person, and that person is responsible for your project."]);
+  assert.equal(items.filter(item => item[1] === "Do you use AI to build websites?").length, 1);
+});
+
 test('N geometry and supplied CSS-only motion sequence respect the brand and fallbacks', () => {
   const light = read('assets/brand/neuronest-icon-light.svg');
   const dark = read('assets/brand/neuronest-icon-dark.svg');

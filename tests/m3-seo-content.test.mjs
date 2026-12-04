@@ -10,8 +10,8 @@ const config=JSON.parse(readFileSync(resolve(project,'config/site.json'),'utf8')
 const read=name=>readFileSync(resolve(root,name),'utf8');
 function pages(dir=root){return readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?pages(resolve(dir,e.name)):e.name.endsWith('.html')?[resolve(dir,e.name)]:[])}
 const guideSlugs=['stock-going-missing','profitable-but-no-cash','run-your-shop-remotely','stock-count-mismatch','ai-for-supermarkets'];
-const approvedOrganizationDescription='NeuroNest builds websites, AI assistants and business systems for small and growing businesses in Kenya and East Africa.';
-const supersededFounderWording=/I am the founder|four years in finance|internet service provider|not an engineer|not named on this page/i;
+const approvedOrganizationDescription="NeuroNest is a Kenyan technology brand that helps businesses get found, answer customers faster and see what's happening in their business.";
+const supersededFounderWording=/I am the founder|four years in finance|internet service provider|not an engineer|not named on this page|AI-assisted development|Me\. I build it using AI systems I operate and direct\./i;
 
 test('all pages carry unique metadata derived from the configured site URL',()=>{
   const htmlFiles=pages();assert.equal(htmlFiles.length,23);const titles=new Set(),descriptions=new Set();
@@ -52,8 +52,14 @@ test('JSON-LD is valid and contains only approved Organization and Service facts
   assert.equal(config.localBusinessAddress,'[TODO: address for LocalBusiness schema]');
 });
 
-test('built pages contain no superseded founder wording',()=>{
-  for(const file of pages())assert.doesNotMatch(readFileSync(file,'utf8'),supersededFounderWording,relative(root,file));
+test('built pages and metadata contain no superseded About or founder wording',()=>{
+  for(const file of pages()) {
+    const html=readFileSync(file,'utf8');
+    const route=relative(root,file);
+    assert.doesNotMatch(html,supersededFounderWording,route);
+    const outsideApprovedAbout=html.replace("<p>NeuroNest is an independent brand in development. We take on a small number of projects at a time, and we tell you early if something is beyond what we can deliver well.</p>",'');
+    assert.doesNotMatch(outsideApprovedAbout,/independent brand in development/i,route);
+  }
 });
 
 test('search verification stays disabled and published pages use the new domain',()=>{

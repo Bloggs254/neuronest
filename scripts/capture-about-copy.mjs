@@ -7,7 +7,7 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const require=createRequire(process.env.PLAYWRIGHT_MODULE_PATH||'C:/Users/Joe/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/package.json');
 const { chromium }=require('playwright');
 const base=process.env.REVIEW_BASE_URL||'http://127.0.0.1:4173/';
-const out=path.join(root,'docs','about-copy-evidence');
+const out=process.env.REVIEW_OUTPUT_DIR||path.join(root,'docs','about-copy-evidence');
 await mkdir(out,{recursive:true});
 
 const browser=await chromium.launch({executablePath:process.env.REVIEW_BROWSER_PATH||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true});
@@ -28,10 +28,19 @@ for(const width of [390,1280]){
     sectionOverflow:section.scrollWidth-section.clientWidth
   }));
   await about.screenshot({path:path.join(out,`about-${width}.png`)});
-  results.push({width,status:response?.status(),errors,...metrics});
+  const faq=page.locator('#faq');
+  const aiQuestion=faq.getByText('Do you use AI to build websites?',{exact:true});
+  await aiQuestion.click();
+  const faqMetrics=await faq.evaluate(section=>({
+    secondQuestion:section.querySelectorAll('summary')[1]?.textContent,
+    answerVisible:section.querySelectorAll('details')[1]?.open===true,
+    overflow:section.scrollWidth-section.clientWidth
+  }));
+  await faq.screenshot({path:path.join(out,`faq-${width}.png`)});
+  results.push({width,status:response?.status(),errors,...metrics,faq:faqMetrics});
   await page.close();
 }
 await browser.close();
 await writeFile(path.join(out,'browser-results.json'),JSON.stringify(results,null,2));
-if(results.some(result=>result.status!==200||result.errors.length||result.pageOverflow>1||result.sectionOverflow>1||result.heading!=='About NeuroNest'||result.paragraphs.length!==4))process.exitCode=1;
+if(results.some(result=>result.status!==200||result.errors.length||result.pageOverflow>1||result.sectionOverflow>1||result.heading!=='About NeuroNest'||result.paragraphs.length!==4||result.faq.secondQuestion!=='Do you use AI to build websites?'||!result.faq.answerVisible||result.faq.overflow>1))process.exitCode=1;
 console.log(JSON.stringify(results,null,2));
