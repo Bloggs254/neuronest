@@ -1,0 +1,22 @@
+# Security headers for neuronest.co.ke — Cloudflare Workers Static Assets.
+#
+# Source of truth. scripts/deploy-config.mjs copies this to dist/_headers on every
+# build, so a fresh clone, a rebuild or a CI deployment cannot lose it.
+#
+# The CSP is the same policy the site already shipped as a <meta> tag, promoted to
+# a response header so an intermediary cannot strip it. Do not weaken it without
+# testing: inline scripts are blocked by design and the site does not need them.
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(), microphone=(), camera=()
+  Content-Security-Policy: default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; media-src 'none'; manifest-src 'self'
+
+# Hashed, immutable assets — safe to cache hard.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
