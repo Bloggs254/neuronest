@@ -1,6 +1,6 @@
 {
-  "siteUrl": "https://bloggs254.github.io/neuronest/",
-  "productionDomain": "[TODO: production domain]",
+  "siteUrl": "https://neuronest.co.ke/",
+  "productionDomain": "neuronest.co.ke",
   "searchConsoleVerification": "[TODO: verification token]",
   "localBusinessAddress": "[TODO: address for LocalBusiness schema]"
 }

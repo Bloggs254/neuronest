@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://bloggs254.github.io/neuronest/sitemap.xml
+Sitemap: https://neuronest.co.ke/sitemap.xml

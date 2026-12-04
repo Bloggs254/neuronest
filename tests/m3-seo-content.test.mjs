@@ -35,7 +35,7 @@ test('guide index is public while placeholder guides remain noindex and outside 
   for(const slug of guideSlugs){
     const html=read(`guides/${slug}/index.html`);assert.match(html,/<meta name="robots" content="noindex, follow">/);assert.match(html,/\[TODO: Nora's reviewed copy\]/);assert.match(html,/5 min read · Last reviewed 2026-11-28/);assert.match(html,/href="\.\.\/\.\.\/index\.html#contact"/);assert.doesNotMatch(read('sitemap.xml'),new RegExp(`guides/${slug}`));
   }
-  assert.match(read('sitemap.xml'),/<loc>https:\/\/bloggs254\.github\.io\/neuronest\/guides\/<\/loc>/);
+  assert.ok(read('sitemap.xml').includes(`<loc>${new URL('guides/',config.siteUrl).href}</loc>`));
 });
 
 test('robots and sitemap are generated from the configured URL and real indexable routes',()=>{
@@ -56,8 +56,13 @@ test('built pages contain no superseded founder wording',()=>{
   for(const file of pages())assert.doesNotMatch(readFileSync(file,'utf8'),supersededFounderWording,relative(root,file));
 });
 
-test('search verification and production domain remain explicit one-value configuration markers',()=>{
-  assert.equal(config.searchConsoleVerification,'[TODO: verification token]');assert.equal(config.productionDomain,'[TODO: production domain]');for(const file of pages())assert.doesNotMatch(readFileSync(file,'utf8'),/<meta name="google-site-verification" content="\[TODO/);
+test('search verification stays disabled and published pages use the new domain',()=>{
+  assert.equal(config.searchConsoleVerification,'[TODO: verification token]');
+  for(const file of pages()) {
+    const html=readFileSync(file,'utf8');
+    assert.doesNotMatch(html,/<meta name="google-site-verification" content="\[TODO/);
+    assert.doesNotMatch(html,/https?:\/\/bloggs254\.github\.io\/neuronest(?:\/|["'])/i,file);
+  }
 });
 
 test('brand icons, manifest, social image and self-hosted fonts are complete',()=>{
