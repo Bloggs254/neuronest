@@ -53,10 +53,13 @@ function buildRedirects(pages) {
   }
   for (const p of pages) {
     if (!p.endsWith('index.html')) continue;
+    if (p === 'index.html') {
+      lines.push('/ /index.html 200');
+      continue;
+    }
     const dir = '/' + dirname(p);
-    const withSlash = dir.endsWith('/') ? dir : dir + '/';
-    lines.push(`${withSlash} /${p} 200`);
-    if (p !== 'index.html') lines.push(`${dir} /${p} 200`);
+    lines.push(`${dir}/ /${p} 200`);
+    lines.push(`${dir} /${p} 200`);
   }
   return lines.join('\n') + '\n';
 }
@@ -92,9 +95,12 @@ function check() {
     for (const p of pages) {
       if (!p.endsWith('index.html')) {
         if (!sources.has(`/${p.slice(0, -5)}`)) problems.push(`no extensionless rewrite for /${p}`);
+      } else if (p === 'index.html') {
+        if (!sources.has('/')) problems.push('no root rewrite for / (the homepage would 404)');
       } else {
         const dir = '/' + dirname(p);
-        if (!sources.has(dir.endsWith('/') ? dir : dir + '/')) problems.push(`no directory rewrite for ${dir}`);
+        if (!sources.has(dir + '/')) problems.push(`no directory rewrite for ${dir}/`);
+        if (!sources.has(dir)) problems.push(`no extensionless directory rewrite for ${dir}`);
       }
     }
     for (const rule of rules) {
