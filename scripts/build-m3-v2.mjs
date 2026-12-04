@@ -1,10 +1,12 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { demoHref } from './demo-cta.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const dist=path.join(root,'dist');
 const config=JSON.parse(await readFile(path.join(root,'config','site.json'),'utf8'));
+const inquiryConfig=JSON.parse(await readFile(path.join(root,'config','inquiry.json'),'utf8'));
 const siteUrl=config.siteUrl.endsWith('/')?config.siteUrl:`${config.siteUrl}/`;
 const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const schema=value=>JSON.stringify(value).replaceAll('<','\\u003c');
@@ -38,7 +40,12 @@ for(const guide of guides){
 {
   const filename=path.join(dist,'index.html');
   const home=await readFile(filename,'utf8');
-  await writeFile(filename,home.replaceAll('href="#guides"','href="guides/"'));
+  const href=demoHref(inquiryConfig);
+  const demoLink=href? `<a class="plain-link demo-cta" href="${href}">Book a 20-minute demo</a>` : '';
+  const updated=home
+    .replaceAll('href="#guides"','href="guides/"')
+    .replace(/<!-- demo-cta -->(?:<a class="plain-link demo-cta"[^>]*>[^<]*<\/a>)?/, `<!-- demo-cta -->${demoLink}`);
+  await writeFile(filename,updated);
 }
 
 const htmlFiles=[];

@@ -13,9 +13,9 @@
     if (returnFocus) menu.focus();
   };
   menu.addEventListener('click', () => setOpen(menu.getAttribute('aria-expanded') !== 'true'));
-  nav.addEventListener('click', event => {
+  header.addEventListener('click', event => {
     const link = event.target.closest('a');
-    if (!link) return;
+    if (!link || (!nav.contains(link) && !link.matches('.nav-contact'))) return;
     setOpen(false);
     const href = link.getAttribute('href');
     const destination = href?.startsWith('#') ? document.getElementById(href.slice(1)) : null;

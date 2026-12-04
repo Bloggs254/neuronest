@@ -1,5 +1,6 @@
 {
   "enabled": false,
+  "DEMO_CTA_ENABLED": false,
   "endpointUrl": "[TODO: VPS inquiry endpoint URL]",
   "verifiedPhone": "[TODO: verified phone]",
   "verifiedEmail": "[TODO: verified email]",

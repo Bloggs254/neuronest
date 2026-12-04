@@ -2,12 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { demoHref } from '../scripts/demo-cta.mjs';
 const read = name => readFileSync(new URL('../dist/' + name, import.meta.url), 'utf8');
 const html = read('index.html');
+const inquiryConfig = JSON.parse(readFileSync(new URL('../config/inquiry.json', import.meta.url), 'utf8'));
+const trustFacts = [
+  "Based in Nairobi, Kenya",
+  "Prices shown upfront",
+  "A person plans, reviews and tests every build",
+  "30 days of bug fixes after launch"
+];
 const approvedAboutCopy = [
   "NeuroNest is a Kenyan technology brand that helps businesses get found, answer customers faster and see what's happening in their business.",
   "We build websites, AI assistants and business systems for small and growing businesses across Kenya and East Africa. We start with what wins customers: a fast website that works on a phone, clear prices and an easy way to reach you. Then we add the tools that save you time.",
-  "We use the best tools available, AI included, to build faster. The thinking stays with us. A person listens to what your business needs, plans the build, checks every page and answers your questions after launch.",
+  "We use modern tools to build quickly. The thinking stays with us. A person listens to what your business needs, plans the build, checks every page and answers your questions after launch.",
   "NeuroNest is an independent brand in development. We take on a small number of projects at a time, and we tell you early if something is beyond what we can deliver well."
 ];
 
@@ -37,7 +45,7 @@ test('provisional commercial details and project status are unambiguous', () => 
   assert.match(html, /Final scope and quotation/);
   const about = html.match(/<section class="band soft anchor" id="about"[\s\S]*?<\/section>/)?.[0] || '';
   assert.match(about, /<h2 id="about-title">About NeuroNest<\/h2>/);
-  assert.deepEqual([...about.matchAll(/<p>([^<]+)<\/p>/g)].map(match => match[1]), approvedAboutCopy);
+  assert.deepEqual([...about.match(/<div class="founder-copy">([\s\S]*?)<\/div>/)[1].matchAll(/<p>([^<]+)<\/p>/g)].map(match => match[1]), approvedAboutCopy);
   assert.doesNotMatch(about, /\[TODO: approved About copy\]/);
   assert.match(html, /In development/);
   assert.match(html, /Concept, not a client project/);
@@ -45,12 +53,45 @@ test('provisional commercial details and project status are unambiguous', () => 
   assert.doesNotMatch(html, /Bloggs|Joe|Follow on X/);
   assert.match(html, /<script type="application\/ld\+json">/);
 });
-test('the approved AI FAQ appears exactly once as the second item', () => {
+test('the approved website FAQ appears exactly once as the second item', () => {
   const section = html.match(/<section[^>]+id="faq"[\s\S]*?<\/section>/)?.[0] || '';
   const items = [...section.matchAll(/<details><summary>([^<]+)<\/summary><p>([^<]+)<\/p><\/details>/g)];
   assert.equal(items[0]?.[1], 'Do I need to know exactly what I want?');
-  assert.deepEqual(items[1]?.slice(1), ["Do you use AI to build websites?", "Yes. We use AI tools to work faster, and a person plans, reviews and tests every build. You deal with a person, and that person is responsible for your project."]);
-  assert.equal(items.filter(item => item[1] === "Do you use AI to build websites?").length, 1);
+  assert.deepEqual(items[1]?.slice(1), ["Who builds my website?", "NeuroNest plans, builds, reviews and tests every project. You deal with one person, and that person is responsible for your project."]);
+  assert.equal(items.filter(item => item[1] === "Who builds my website?").length, 1);
+});
+
+test('hero and About show the four approved trust facts in order', () => {
+  const hero = html.match(/<ul class="wrap hero-foot hero-trust"[^>]*>(.*?)<\/ul>/)?.[1];
+  const glance = html.match(/<div class="about-glance"><h3>At a glance<\/h3><ul>(.*?)<\/ul>/)?.[1];
+  for (const list of [hero, glance]) {
+    assert.ok(list);
+    assert.deepEqual([...list.matchAll(/<li>(.*?)<\/li>/g)].map(match => match[1]), trustFacts);
+  }
+});
+
+test('About contains the exact mission and vision labels and body copy', () => {
+  const block = html.match(/<div class="about-purpose">(.*?)<\/div>/)?.[1];
+  assert.ok(block);
+  assert.deepEqual([...block.matchAll(/<article><h3>(.*?)<\/h3><p>(.*?)<\/p><\/article>/g)].map(match => match.slice(1)), [
+    ['Our mission', "To help businesses get found, serve customers faster and see their business clearly, with technology that's simple and fairly priced."],
+    ['Our vision', "Every small business running on tools that work as hard as they do."]
+  ]);
+});
+
+test('the homepage Contact button sits outside the collapsible navigation', () => {
+  const header = html.match(/<header class="site-header">.*?<\/header>/)?.[0];
+  assert.match(header, /<\/nav><div class="header-actions"><a class="nav-contact" href="#contact">Contact<\/a><button class="menu-toggle"/);
+});
+
+test('demo CTA requires explicit enablement and a configured international number', () => {
+  const sample = '+12025550123'; // Fictional North American test number.
+  assert.equal(demoHref({ DEMO_CTA_ENABLED: false, verifiedPhone: sample }), null);
+  assert.equal(demoHref({ DEMO_CTA_ENABLED: true, verifiedPhone: '[TODO: verified phone]' }), null);
+  assert.equal(demoHref({ DEMO_CTA_ENABLED: true, verifiedPhone: 'invalid?text=hello' }), null);
+  assert.equal(demoHref({ DEMO_CTA_ENABLED: true, verifiedPhone: sample }), 'https://wa.me/12025550123');
+  assert.equal(inquiryConfig.DEMO_CTA_ENABLED, false);
+  assert.doesNotMatch(html, /Book a 20-minute demo|class="plain-link demo-cta"/);
 });
 
 test('N geometry and supplied CSS-only motion sequence respect the brand and fallbacks', () => {
