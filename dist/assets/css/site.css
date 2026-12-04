@@ -65,3 +65,5 @@
 @media(max-width:760px) and (prefers-reduced-motion:no-preference){.hero-vis .node{animation:drop-compact 1.25s linear 1.5s both,hop 4s linear 3s infinite}}
 @media(min-width:761px) and (max-width:960px){.hero-vis{width:180px;bottom:30px}}
 @media(min-width:961px){.hero-vis{position:static;width:80%;max-width:440px;align-self:center;justify-self:end}}
+
+html{scroll-padding-top:96px}

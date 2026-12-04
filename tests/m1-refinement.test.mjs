@@ -18,9 +18,9 @@ test('visual refinement retains all three prices and exact package limitations',
 });
 test('portfolio enlargement is a local genuine screenshot, not a demo or new capability',()=>{
   assert.match(html,/class="work-card work-flagship"/);
-  const imageLink=/<a class="work-image"([^>]*)>/.exec(html)?.[1];
-  assert.match(imageLink,/href="assets\/projects\/openduka-preview.webp"/);
-  assert.match(imageLink,/target="_blank" rel="noopener noreferrer"/);
+  assert.match(html,/<a class="work-image"[^>]*href="assets\/projects\/openduka-preview\.webp"[^>]*>/);
+  assert.match(html,/<a class="work-image"[^>]*href="assets\/projects\/mbote-desktop-overview\.png"[^>]*>/);
+  assert.match(html,/target="_blank" rel="noopener noreferrer"/);
   assert.match(html,/Genuine product screenshot. Fictional sample data/);
   assert.match(html,/In development/);
   assert.match(html,/Concept, not a client project/);

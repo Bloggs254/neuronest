@@ -60,6 +60,9 @@ test('every page restricts scripts, connections and native form submission befor
 
 test('public package excludes private files, unexpected data dumps and obvious credential formats', () => {
   const dataFiles = new Set(['assets/artwork.json', 'fonts/provenance.json', 'vendor/gsap-provenance.json', 'assets/brand/site.webmanifest']);
+  // Cloudflare deployment configuration: extensionless by specification, never served
+  // as a public asset. Listed explicitly rather than by loosening the extension rule.
+  const deployFiles = new Set(['_headers', '_redirects']);
   const allowed = new Set(['.html', '.css', '.js', '.svg', '.webp', '.ttf', '.woff2', '.png', '.ico', '.txt', '.xml']);
   const secretPatterns = [
     /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
@@ -71,7 +74,7 @@ test('public package excludes private files, unexpected data dumps and obvious c
   for (const file of files) {
     const name = relative(publicRoot, file).replaceAll('\\', '/');
     assert.ok(!name.split('/').some(part => part.startsWith('.')), `Hidden public file: ${name}`);
-    assert.ok(allowed.has(extname(file)) || dataFiles.has(name), `Unexpected public file: ${name}`);
+    assert.ok(allowed.has(extname(file)) || dataFiles.has(name) || deployFiles.has(name), `Unexpected public file: ${name}`);
     if (['.ttf', '.woff2', '.webp', '.png', '.ico'].includes(extname(file))) continue;
     const content = readFileSync(file, 'utf8');
     for (const pattern of secretPatterns) assert.ok(!pattern.test(content), `Possible credential in ${name}; inspect privately`);

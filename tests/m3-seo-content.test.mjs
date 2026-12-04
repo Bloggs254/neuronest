@@ -83,6 +83,7 @@ test('header amber node has load, hover and scroll animations with reduced-motio
   const css=read('assets/css/site.css');assert.match(css,/\.logo svg\{[^}]*overflow:visible/);assert.match(css,/\.logo \.amb\{animation:drop 1\.4s linear \.2s both\}/);assert.match(css,/\.logo:hover \.amb\{animation:hop 1s linear 1\}/);assert.match(css,/animation:drop 1\.4s linear \.2s both,catch linear/);assert.match(css,/animation-timeline:auto,--hero/);assert.match(css,/@media \(prefers-reduced-motion:no-preference\)/);assert.match(css,/\.logo \.amb\{transform-box:fill-box;transform-origin:50% 100%/);assert.doesNotMatch(css,/\.logo:hover svg|\.hero-n:hover/);for(const rule of css.matchAll(/\.logo:hover \.amb\{([^}]*)\}/g)){assert.match(rule[1],/animation:hop 1s linear 1/);assert.doesNotMatch(rule[1],/transform|scale|rotate/)}
 });
 
-test('security contacts remain unpublished',()=>{
-  assert.equal(existsSync(resolve(root,'.well-known/security.txt')),false);for(const file of pages())assert.doesNotMatch(readFileSync(file,'utf8'),/mailto:|wa\.me|tel:|neuronest@gmail\.com|254747700610/i);
+test('contact publication is limited to the approved business address',()=>{
+  assert.equal(existsSync(resolve(root,'.well-known/security.txt')),false);
+  for(const file of pages()){const t=readFileSync(file,'utf8');assert.doesNotMatch(t,/wa\.me|tel:|neuronest@gmail\.com|254747700610/i,file);for(const m of t.matchAll(/mailto:([^"?]+)/gi))assert.equal(m[1].toLowerCase(),'hello@neuronest.co.ke',`unapproved contact address in ${file}`);}
 });

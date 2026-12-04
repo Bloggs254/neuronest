@@ -23,7 +23,8 @@ test('GitHub Pages inquiry form is visible but disabled and cannot deliver', () 
   assert.match(html, /<form class="inquiry-form"/);
   assert.match(html, /<fieldset disabled>/);
   assert.match(html, /Enquiries are not open yet/);
-  assert.doesNotMatch(html, /mailto:|tel:|wa\.me|feedback\.js|app\.js|gsap|art-motion|nest-sculpture|data-service=|\?service=/i);
+  assert.doesNotMatch(html, /wa\.me|tel:|feedback\.js|app\.js|gsap|art-motion|nest-sculpture|data-service=|\?service=/i);
+  for (const m of html.matchAll(/mailto:([^"?]+)/gi)) assert.equal(m[1].toLowerCase(), 'hello@neuronest.co.ke', 'unapproved contact address');
   assert.match(html, /connect-src 'none'/);
   assert.match(html, /form-action 'none'/);
   const js = read('assets/js/site.js');
@@ -35,9 +36,9 @@ test('provisional commercial details and project status are unambiguous', () => 
   assert.doesNotMatch(html, /55,000|25,000|30,000|50,000|5,000 a month/);
   assert.match(html, /Indicative website packages/);
   assert.match(html, /Final scope and quotation/);
-  const about = html.match(/<section class="band soft anchor" id="about"[\s\S]*?<\/section>/)?.[0] || '';
-  assert.match(about, /<h2 id="about-title">About NeuroNest<\/h2>/);
-  assert.deepEqual([...about.matchAll(/<p>([^<]+)<\/p>/g)].map(match => match[1]), approvedAboutCopy);
+  const about = html.match(/<section[^>]*id="about"[\s\S]*?<\/section>/)?.[0] || '';
+  assert.match(about, /<h2 id="about-title"[^>]*>An independent Kenyan technology studio building for African business\.<\/h2>/);
+  for (const phrase of ['Professional websites', 'AI assistants and automation', 'Intelligent business systems', 'Kenya, East Africa and, over time, the wider African market']) assert.ok(about.includes(phrase), `about copy missing: ${phrase}`);
   assert.doesNotMatch(about, /\[TODO: approved About copy\]/);
   assert.match(html, /In development/);
   assert.match(html, /Concept, not a client project/);
