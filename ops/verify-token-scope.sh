@@ -20,7 +20,7 @@
 
 set -u
 
-API="https://api.cloudflare.com/client/v4"
+API="${CLOUDFLARE_API_BASE:-https://api.cloudflare.com/client/v4}"
 FAILED=0
 WARNED=0
 
@@ -102,6 +102,32 @@ report() {  # report NAME STATUS DETAIL
   if [ "$2" = "WARN" ]; then WARNED=$((WARNED + 1)); fi
 }
 
+# --- response classification (kept in one place so the scenarios can be tested) ---
+# classify_content CODE -> "PASS<TAB>detail" | "FAIL<TAB>detail"
+# GET .../workers/scripts/<name> returns the raw script body. A static-assets-only
+# Worker has no script body, so Cloudflare answers 204 No Content. That is a
+# readable, existing Worker, not a denial -- a denial is 401/403 and a missing
+# Worker is 404.
+classify_content() {
+  case "$1" in
+    200) printf 'PASS	HTTP 200 (script content readable)' ;;
+    204) printf 'PASS	HTTP 204, no script body (static-assets-only Worker)' ;;
+    401|403) printf 'FAIL	HTTP %s (cannot read this Worker)' "$1" ;;
+    404) printf 'FAIL	HTTP 404 (Worker not found for this token)' ;;
+    000) printf 'FAIL	no response from the API' ;;
+    *) printf 'FAIL	HTTP %s (unexpected response)' "$1" ;;
+  esac
+}
+
+# classify_settings CODE -> "PASS<TAB>detail" | "FAIL<TAB>detail"
+classify_settings() {
+  case "$1" in
+    200) printf 'PASS	HTTP 200 (documented metadata endpoint)' ;;
+    000) printf 'FAIL	no response from the API' ;;
+    *) printf 'FAIL	HTTP %s (Worker settings not readable)' "$1" ;;
+  esac
+}
+
 echo "== Cloudflare token scope check =="
 echo "account : $CLOUDFLARE_ACCOUNT_ID"
 echo "target  : $NEURONEST_WORKER"
@@ -124,13 +150,20 @@ else
 fi
 report "token verify OK" "$VERIFY_OK" "$VERIFY_DETAIL"
 
-# --- 2. Neuronest Worker is readable (Editor can read its own Worker) --------
-fetch "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$NEURONEST_WORKER"
+# --- 2. Neuronest is readable ------------------------------------------------
+# Primary proof is the documented settings endpoint, which returns JSON metadata for
+# the Worker. The content endpoint is checked as well, but an assets-only Worker
+# legitimately answers it with 204 and no body.
+fetch "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$NEURONEST_WORKER/script-settings"
 if [ "$G_STATUS" = "200" ] && [ "$(jget success)" = "true" ]; then
-  report "neuronest ($NEURONEST_WORKER) readable" "PASS" "HTTP 200"
+  report "neuronest ($NEURONEST_WORKER) settings" "PASS" "HTTP 200 (documented metadata endpoint)"
 else
-  report "neuronest ($NEURONEST_WORKER) readable" "FAIL" "HTTP $G_STATUS: $(jget error)"
+  report "neuronest ($NEURONEST_WORKER) settings" "FAIL" "HTTP $G_STATUS: $(jget error)"
 fi
+
+fetch "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$NEURONEST_WORKER"
+LINE="$(classify_content "$G_STATUS")"
+report "neuronest ($NEURONEST_WORKER) content" "$(printf '%s' "$LINE" | cut -f1)" "$(printf '%s' "$LINE" | cut -f2)"
 
 # --- 3. Mbote Workers must be denied (401/403 = correctly out of scope) -----
 for w in $MBOTE_WORKERS; do

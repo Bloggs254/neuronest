@@ -168,3 +168,22 @@ For every case: **what the owner sees → what Orion does → who is told → sa
   log — refer to them by name only.
 - Rollback is one attempt, no retry loop: if it fails, escalate to Bloggs, don't
   loop.
+
+---
+
+## Verification run log
+
+| Run | Result | Note |
+|---|---|---|
+| `Verify token` #1 — run 47569461772, 2026-12-05 | **FAIL** (kept as audit evidence) | 8 of 9 scope checks passed. The only failure was `neuronest readable` returning **HTTP 204**. Cause: the content endpoint answers 204 No Content for a static-assets-only Worker, which the script classified as failure. Corrected in the next commit: access is now proven with the documented `script-settings` endpoint, and 204 on the content endpoint classifies as PASS with the reason stated. The run is deliberately not deleted. |
+
+## Maintenance backlog
+
+- **Node.js deprecation warning (low).** The verification run logs
+  `npm warn deprecated node-domexception@1.0.0`. It comes from a transitive dependency
+  of the `wrangler` CLI fetched by `npx`, not from this repository's code. It affects no
+  check and no deployment. Revisit when `wrangler` 4.x drops the dependency, or pin a
+  later 4.x once it is verified to accept account-owned tokens.
+- **`npx` fetches wrangler at run time.** The version is pinned (`4.171.0`) but not
+  hash-pinned. Recorded as an accepted residual risk for the read-only verification job;
+  the deploy path uses `wrangler-action` pinned by commit SHA.

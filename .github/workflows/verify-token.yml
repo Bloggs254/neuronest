@@ -32,7 +32,8 @@ jobs:
       - name: Mask the credential before anything runs
         run: |
           echo "::add-mask::${{ secrets.CLOUDFLARE_API_TOKEN }}"
-          echo "Credential masked. It is never printed by this workflow."
+          echo "::add-mask::${{ vars.CLOUDFLARE_ACCOUNT_ID }}"
+          echo "Credential and account identifier masked. Neither is printed by this workflow."
 
       - name: Check out the verification script
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -86,6 +87,7 @@ jobs:
               re.compile(r"\bcfut_[A-Za-z0-9_\-]{8,}"),
               re.compile(r"\bBearer\s+[A-Za-z0-9_\-\.]{8,}"),
               re.compile(r"\b[0-9a-f]{32,}\b"),  # bare hex blobs (account ids, keys)
+              re.compile(r"[\w.\-+]+@[\w\-]+\.[\w.]+"),  # any e-mail address (wrangler prints the account owner)
           ]
 
           def clean(text):
