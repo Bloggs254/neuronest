@@ -1,0 +1,77 @@
+# CI — test and build the NeuroNest static site.
+#
+# Triggers: pull_request to main, push to main, manual dispatch.
+# No secrets, read-only, publishes nothing. It proves a commit is good and
+# uploads dist/ so the Deploy workflow can ship the EXACT artifact it built
+# (artifact name is keyed by the commit SHA: dist-${{ github.sha }}).
+#
+# build-social-preview.mjs is Windows-only (hardcoded browser paths) and is
+# deliberately skipped here; its output (social-preview.png) is already committed.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Run test suite
+        run: npm test
+
+  build:
+    name: Build
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Snapshot committed dist for the clean-rebuild check
+        run: cp -a dist "$RUNNER_TEMP/dist-committed"
+      - name: Run Linux build chain
+        run: |
+          node scripts/build-production.mjs
+          node scripts/build-m3-v2.mjs
+          node scripts/sync-public.mjs
+          node scripts/deploy-config.mjs --write-and-check
+      - name: Fail loudly if rebuild differs from committed dist
+        run: |
+          if ! diff -r --strip-trailing-cr "$RUNNER_TEMP/dist-committed" dist > "$RUNNER_TEMP/dist.diff" 2>&1; then
+            echo "::error::Rebuilt dist/ differs from the committed dist/."
+            echo "::error::The committed dist was not produced by the canonical Linux build chain."
+            echo "::error::Run the chain locally and commit the result before merging."
+            cat "$RUNNER_TEMP/dist.diff"
+            exit 1
+          fi
+      - name: Upload dist artifact (keyed by commit SHA)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-${{ github.sha }}
+          retention-days: 7
+          path: dist
+          if-no-files-found: error
