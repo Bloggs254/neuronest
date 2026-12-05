@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const workflowsDir = resolve(root, '.github', 'workflows');
 
-const WORKFLOW_FILES = ['ci.yml', 'deploy.yml', 'rollback.yml', 'preview.yml'];
+const WORKFLOW_FILES = ['ci.yml', 'deploy.yml', 'rollback.yml', 'preview.yml', 'verify-token.yml'];
 
 // ---------------------------------------------------------------------------
 // Minimal indentation-based YAML subset parser.
@@ -361,4 +361,31 @@ test('a rollback target exists before the first automated release', () => {
   const seed = JSON.parse(readFileSync(seedPath, 'utf8'));
   assert.match(seed.version_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
   assert.ok(seed.commit, 'the seeded target must name the commit it served');
+});
+
+// --- read-only credential verification (owner-requested) ---
+
+test('verify-token.yml is manual, environment-gated and read-only', () => {
+  const doc = docs['verify-token.yml'];
+  assert.ok(doc, 'verify-token.yml missing');
+  assert.deepEqual(Object.keys(doc.on), ['workflow_dispatch'], 'verification must be manually triggered only');
+  const raw = readFileSync(resolve(workflowsDir, 'verify-token.yml'), 'utf8');
+  assert.ok(!/wrangler(@[\d.]+)?\s+deploy/.test(raw), 'verify-token must never deploy');
+  assert.ok(!/wrangler(@[\d.]+)?\s+rollback/.test(raw), 'verify-token must never roll back');
+  assert.ok(!/--method\s+(POST|PUT|PATCH|DELETE)/i.test(raw), 'verify-token must not make write requests');
+  for (const [name, j] of Object.entries(doc.jobs)) {
+    const env = j.environment;
+    const envName = typeof env === 'string' ? env : env && env.name;
+    assert.equal(envName, 'production', `verify-token.yml:${name} must be environment-gated`);
+  }
+});
+
+test('verify-token.yml masks the credential, sanitises the report and fails closed', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'verify-token.yml'), 'utf8');
+  assert.ok(raw.includes('add-mask'), 'the credential must be masked before anything runs');
+  assert.ok(raw.includes('REDACTED'), 'the report must redact credential-shaped strings');
+  assert.ok(/Fail closed/.test(raw), 'a failed check must fail the run');
+  assert.ok(raw.includes('mbote-supply-system') && raw.includes('mbote-supply-demo'),
+    'both Mbote Workers must be named in the denied-access check');
+  assert.ok(raw.includes('versions list'), 'wrangler authentication must be proven with a read-only call');
 });
