@@ -17,6 +17,9 @@ permissions:
 jobs:
   preview:
     name: Deploy to preview worker
+    # Phase 2 stays inert: even a manual dispatch does nothing unless the owner
+    # sets the repository variable PREVIEW_ENABLED to exactly 'true'.
+    if: ${{ vars.PREVIEW_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

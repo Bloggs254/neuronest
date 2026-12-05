@@ -141,7 +141,7 @@ for w in $MBOTE_WORKERS; do
     200)
       report "mbote ($w) denied" "FAIL" "HTTP 200 — token CAN read it; scope too broad" ;;
     404)
-      report "mbote ($w) denied" "WARN" "HTTP 404 — cannot touch, but confirm this Worker name exists" ;;
+      report "mbote ($w) denied" "FAIL" "HTTP 404 — Worker not found, so isolation is UNPROVEN. Fix MBOTE_WORKERS to the real names." ;;
     *)
       report "mbote ($w) denied" "WARN" "HTTP $G_STATUS: $(jget error)" ;;
   esac
@@ -157,13 +157,45 @@ elif [ "$G_STATUS" = "200" ] && [ "$(jget result_len)" = "0" ]; then
 elif [ "$G_STATUS" = "200" ]; then
   report "no zone / DNS read" "FAIL" "HTTP 200, zones visible: $(jget result_str)"
 else
-  report "no zone / DNS read" "WARN" "HTTP $G_STATUS: $(jget error)"
+  report "no zone / DNS read" "FAIL" "HTTP $G_STATUS: $(jget error) — cannot prove the token is denied zone access"
 fi
+
+# --- 5. Boundary: the token cannot enumerate or administer the account ---------
+fetch "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
+if [ "$G_STATUS" = "403" ] || [ "$G_STATUS" = "401" ]; then
+  report "account script listing denied" "PASS" "HTTP $G_STATUS (cannot enumerate other Workers)"
+elif [ "$G_STATUS" = "200" ]; then
+  NAMES=$(printf '%s' "$(jget result_str)" | tr ',' '
+' | grep -o '"id"[^,]*' | wc -l)
+  ONLY=$(printf '%s' "$(jget result_str)" | grep -c "$NEURONEST_WORKER")
+  if [ "$ONLY" -ge 1 ] && [ "$NAMES" -le 1 ]; then
+    report "account script listing limited" "PASS" "only $NEURONEST_WORKER visible"
+  else
+    report "account script listing limited" "FAIL" "listing returns $NAMES script(s) — scope is wider than one Worker"
+  fi
+else
+  report "account script listing denied" "FAIL" "HTTP $G_STATUS: $(jget error)"
+fi
+
+fetch "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/members"
+case "$G_STATUS" in
+  401|403) report "account members read denied" "PASS" "HTTP $G_STATUS (no administration rights)" ;;
+  *)       report "account members read denied" "FAIL" "HTTP $G_STATUS — token can read account membership" ;;
+esac
+
+fetch "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens"
+case "$G_STATUS" in
+  401|403) report "account token management denied" "PASS" "HTTP $G_STATUS (cannot mint or edit tokens)" ;;
+  *)       report "account token management denied" "FAIL" "HTTP $G_STATUS — token can manage API tokens" ;;
+esac
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then
+  if [ "$WARNED" -gt 0 ]; then
+    echo "RESULT: FAIL ($WARNED warning(s) — unproven is not proven)"
+    exit 1
+  fi
   echo "RESULT: PASS (token is scoped to $NEURONEST_WORKER only)"
-  [ "$WARNED" -gt 0 ] && echo "note: $WARNED warning(s) above — review before wiring into CI"
   exit 0
 else
   echo "RESULT: FAIL ($FAILED check(s) failed) — do NOT use this token in CI"

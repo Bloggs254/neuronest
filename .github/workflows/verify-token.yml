@@ -46,8 +46,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          set -o pipefail
-          sh ops/verify-token-scope.sh 2>&1 | tee "$RUNNER_TEMP/scope-raw.txt"
+          # Raw output goes to a file only. It is never streamed to the log, so a
+          # credential cannot reach the run log before the report is sanitised.
+          sh ops/verify-token-scope.sh > "$RUNNER_TEMP/scope-raw.txt" 2>&1
 
       - name: Wrangler authentication (read-only, no deploy)
         id: wrangler
@@ -58,13 +59,14 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
         run: |
           set -o pipefail
+          # Captured to a file only, never streamed: the sanitiser runs before anything prints.
           {
             echo "--- wrangler whoami ---"
             npx --yes wrangler@4.171.0 whoami 2>&1 || echo "whoami unavailable for this token type (informational)"
             echo
             echo "--- wrangler versions list (proves authenticated access to the Worker) ---"
             npx --yes wrangler@4.171.0 versions list 2>&1
-          } | tee "$RUNNER_TEMP/wrangler-raw.txt"
+          } > "$RUNNER_TEMP/wrangler-raw.txt" 2>&1
 
       - name: Build the sanitised report
         id: report

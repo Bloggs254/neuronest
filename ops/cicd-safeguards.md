@@ -189,3 +189,34 @@ stalls, kill or re-dispatch it; do not double it up.
 
 Recorded in the `bot-crew-coordination` skill (so it loads on every future crew
 dispatch) and in the delegation ledger row for this task.
+
+---
+
+## Round 2 — owner review corrections
+
+Applied to the branch after the preliminary review, each with a policy test:
+
+1. **CODEOWNERS widened.** Workflow files, the CODEOWNERS file itself, the verifier,
+   both Wrangler configs, `ops/`, `package.json` and `package-lock.json` are named,
+   and a final catch-all `* @Bloggs254` means **every** change needs owner review.
+2. **Approval evidence is read, not asserted.** The deploy job calls the run's
+   environment approvals endpoint and records `approved_by` and `approval_state`;
+   the hardcoded "owner-approved" string is gone. If the endpoint is unavailable the
+   ledger says `unrecorded` rather than inventing a name, and a non-approved state stops the run.
+3. **Artifact provenance.** The deploy only accepts a `dist-<sha>` artifact that
+   belongs to the CI run which armed it (run id and head SHA are both compared),
+   so an artifact uploaded by anything else is refused.
+4. **The ledger cannot reset.** A previous `deploy-history` artifact that exists but
+   cannot be downloaded now fails the run instead of being replaced by an empty file.
+5. **last-known-good only moves to a verified version.** A release must pass
+   verification; a rollback must have targeted the recorded last-known-good *and*
+   passed recovery verification. Anything else leaves the pointer unchanged and
+   writes the reason to `lkg-decision.txt`.
+6. **Phase 2 cannot run.** `preview.yml` requires `vars.PREVIEW_ENABLED == 'true'`,
+   so even a manual dispatch does nothing.
+7. **No raw credential output.** The verification workflow captures scope and
+   wrangler output to files; nothing streams to the job log before sanitisation.
+8. **The scope script fails closed.** An unknown Mbote worker name is a FAIL (unproven
+   isolation), zone access anything other than a clean denial is a FAIL, account
+   script listing and token management must be denied or limited to the one Worker,
+   and any remaining warning fails the run.

@@ -42,6 +42,29 @@ jobs:
       group: production-deploy
       cancel-in-progress: false
     steps:
+      - name: Confirm the environment approval is recorded
+        id: approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          REPO="${{ github.repository }}"
+          BODY="$(gh api "repos/$REPO/actions/runs/${{ github.run_id }}/approvals" 2>/dev/null || true)"
+          STATE="$(printf '%s' "$BODY" | jq -r 'if type=="array" then (.[0].state // empty) else empty end' 2>/dev/null || true)"
+          BY="$(printf '%s' "$BODY" | jq -r 'if type=="array" then (.[0].user.login // empty) else empty end' 2>/dev/null || true)"
+          if [ -z "$STATE" ]; then
+            echo "::warning::Approval list unavailable from the API. The environment gate ran before this job started, but the approver is not recorded in this ledger line."
+            echo "approved_by=unrecorded" >> "$GITHUB_OUTPUT"
+            echo "approval_state=unavailable" >> "$GITHUB_OUTPUT"
+          elif [ "$STATE" != "approved" ]; then
+            echo "::error::Environment approval state is '$STATE', not 'approved'. Nothing is deployed."
+            exit 1
+          else
+            echo "approved_by=$BY" >> "$GITHUB_OUTPUT"
+            echo "approval_state=approved" >> "$GITHUB_OUTPUT"
+            echo "::notice::Approved by $BY"
+          fi
+
       - name: Check out the approved commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -84,19 +107,25 @@ jobs:
           fi
           echo "Deploying the approved commit $SHA (current main tip)."
 
-      - name: Download the CI-built dist artifact for this exact commit
+      - name: Download the dist artifact built by the CI run that armed this deploy
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           SHA="${{ github.event.workflow_run.head_sha }}"
-          RUN_ID="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=dist-$SHA&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')"
-          if [ -z "$RUN_ID" ]; then
-            echo "::error::No CI artifact 'dist-$SHA' found. This commit was not built by CI, or the artifact expired."
+          CI_RUN="${{ github.event.workflow_run.id }}"
+          REPO="${{ github.repository }}"
+          # Provenance: the artifact must belong to THIS CI run for THIS commit.
+          ARTIFACT="$(gh api "repos/$REPO/actions/runs/$CI_RUN/artifacts?name=dist-$SHA&per_page=1")"
+          FOUND_SHA="$(printf '%s' "$ARTIFACT" | jq -r '.artifacts[0].workflow_run.head_sha // empty')"
+          FOUND_RUN="$(printf '%s' "$ARTIFACT" | jq -r '.artifacts[0].workflow_run.id // empty')"
+          if [ "$FOUND_RUN" != "$CI_RUN" ] || [ "$FOUND_SHA" != "$SHA" ]; then
+            echo "::error::No 'dist-$SHA' artifact belongs to CI run $CI_RUN (found run=$FOUND_RUN sha=$FOUND_SHA)."
+            echo "::error::Refusing to deploy a build this run did not produce."
             exit 1
           fi
-          gh run download "$RUN_ID" --name "dist-$SHA" --dir dist
-          echo "Artifact for $SHA downloaded; deploying exactly what CI built and tested."
+          gh run download "$CI_RUN" --name "dist-$SHA" --dir dist
+          echo "Artifact for $SHA taken from CI run $CI_RUN; deploying exactly what CI built and tested."
 
       - name: Assert the artifact still carries its deploy config
         run: node scripts/deploy-config.mjs --check
@@ -183,20 +212,26 @@ jobs:
           PREV_GOOD: ${{ steps.previous.outputs.previous_good }}
           ROLLED_BACK_TO: ${{ steps.rollback.outcome == 'success' && steps.previous.outputs.previous_good || '' }}
           RECOVERY_RESULT: ${{ steps.recovery.outcome == 'success' && 'pass' || (steps.rollback.outcome == 'success' && 'fail' || 'not-attempted') }}
-          APPROVAL: production environment, owner-approved
+          APPROVED_BY: ${{ steps.approval.outputs.approved_by }}
+          APPROVAL_STATE: ${{ steps.approval.outputs.approval_state }}
         run: |
           set -uo pipefail
           mkdir -p .ledger
           HIST_RUN="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=deploy-history&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
           if [ -n "$HIST_RUN" ]; then
-            gh run download "$HIST_RUN" --name deploy-history --dir .ledger/hist >/dev/null 2>&1 || true
-            if [ -f .ledger/hist/deploy-history.jsonl ]; then
-              cp .ledger/hist/deploy-history.jsonl deploy-history.jsonl
-            else
-              : > deploy-history.jsonl
+            if ! gh run download "$HIST_RUN" --name deploy-history --dir .ledger/hist >/dev/null 2>&1; then
+              echo "::error::A previous deploy-history artifact exists (run $HIST_RUN) but could not be downloaded."
+              echo "::error::Refusing to append, because that would silently restart the audit trail at one line."
+              exit 1
             fi
+            if [ ! -f .ledger/hist/deploy-history.jsonl ]; then
+              echo "::error::Previous deploy-history artifact downloaded but contained no deploy-history.jsonl."
+              exit 1
+            fi
+            cp .ledger/hist/deploy-history.jsonl deploy-history.jsonl
           else
             : > deploy-history.jsonl
+            echo "No previous deploy-history artifact: this is the first recorded release."
           fi
           python3 - <<'PY'
           import json, os, datetime
@@ -209,7 +244,8 @@ jobs:
               "test_result": os.environ["TEST_RESULT"],
               "verify_result": os.environ["VERIFY_RESULT"],
               "triggered_by": os.environ["TRIGGERED_BY"],
-              "approval": os.environ["APPROVAL"],
+              "approved_by": os.environ["APPROVED_BY"],
+              "approval_state": os.environ["APPROVAL_STATE"],
               "rolled_back_to": os.environ["ROLLED_BACK_TO"],
               "recovery_result": os.environ["RECOVERY_RESULT"],
               "previous_good_version": os.environ["PREV_GOOD"],
@@ -217,11 +253,21 @@ jobs:
           with open("deploy-history.jsonl", "a", encoding="utf-8") as f:
               f.write(json.dumps(line) + "\n")
           print("ledger:", json.dumps(line))
-          good = line["verify_result"] == "pass" and line["version_id"]
-          target = line["version_id"] if good else line["previous_good_version"]
+          intended = line["previous_good_version"]
+          recovered = (line["recovery_result"] == "pass" and bool(line["rolled_back_to"])
+                       and line["rolled_back_to"] == intended and bool(intended))
+          if line["verify_result"] == "pass" and line["version_id"]:
+              target, reason = line["version_id"], "release verified"
+          elif recovered:
+              target, reason = intended, "rollback verified"
+          else:
+              target, reason = None, "left unchanged: no verified version to promote"
           if target:
               with open("last-known-good.txt", "w", encoding="utf-8") as f:
                   f.write(target + "\n")
+          with open("lkg-decision.txt", "w", encoding="utf-8") as f:
+              f.write((target or "UNCHANGED") + " (" + reason + ")" + "\n")
+          print("last-known-good:", target or "UNCHANGED", "-", reason)
           PY
 
       - name: Upload verification and recovery results

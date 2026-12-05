@@ -398,3 +398,60 @@ test('deployment stays inert until the owner enables it explicitly', () => {
   const cond = String(jobDef.if || '');
   assert.ok(cond.includes('DEPLOY_ENABLED'), 'the job-level if must carry the kill switch, not a later step');
 });
+
+// --- owner review corrections (round 2) ---
+
+test('CODEOWNERS protects the policy files and defaults to the owner', () => {
+  const raw = readFileSync(resolve(root, '.github', 'CODEOWNERS'), 'utf8');
+  const required = ['/.github/workflows/**', '/.github/CODEOWNERS', '/scripts/post-release-verify.py',
+    '/wrangler.jsonc', '/wrangler.preview.jsonc', '/ops/', '/package.json'];
+  for (const p of required) assert.ok(raw.includes(p), `CODEOWNERS missing ${p}`);
+  const lines = raw.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
+  assert.ok(lines[lines.length - 1].startsWith('*'), 'the last rule must be the catch-all');
+  assert.match(lines[lines.length - 1], /@Bloggs254$/, 'catch-all must name the owner');
+});
+
+test('Phase 2 preview cannot run even when dispatched', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'preview.yml'), 'utf8');
+  assert.ok(/vars\.PREVIEW_ENABLED == 'true'/.test(raw), 'preview job must be gated on PREVIEW_ENABLED');
+});
+
+test('the deployed artifact must come from the CI run that armed the deploy', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes('actions/runs/$CI_RUN/artifacts'), 'artifact lookup must be scoped to the triggering run');
+  assert.ok(raw.includes('FOUND_RUN') && raw.includes('FOUND_SHA'), 'artifact provenance must be asserted');
+  assert.ok(!raw.includes('actions/artifacts?name=dist-'), 'must not search artifacts repo-wide by name');
+});
+
+test('the audit ledger cannot silently reset', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(!/gh run download "\$HIST_RUN"[^\n]*\|\| true/.test(raw), 'history download must not be swallowed');
+  assert.ok(raw.includes('silently restart the audit trail'), 'a missing previous ledger must fail loudly');
+});
+
+test('approval evidence is recorded, not asserted', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes('/approvals'), 'must read the environment approvals API');
+  assert.ok(raw.includes('approved_by'), 'ledger must carry the approver');
+  assert.ok(!raw.includes('owner-approved'), 'must not hardcode an approval claim');
+});
+
+test('last-known-good only moves to a verified version', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes('rollback verified'), 'rollback path must require verified recovery');
+  assert.ok(raw.includes('left unchanged'), 'unverified outcomes must leave the pointer alone');
+});
+
+test('credential verification never streams raw output to the log', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'verify-token.yml'), 'utf8');
+  assert.ok(!/\|\s*tee\b/.test(raw), 'no tee: raw scope output must not reach the log before sanitising');
+  assert.ok(raw.includes('scope-raw.txt') && raw.includes('wrangler-raw.txt'), 'raw capture must go to files');
+});
+
+test('the scope script fails closed on unproven checks', () => {
+  const raw = readFileSync(resolve(root, 'ops', 'verify-token-scope.sh'), 'utf8');
+  assert.ok(/404\)[\s\S]{0,120}FAIL/.test(raw), 'an unknown Mbote worker must FAIL, not warn');
+  assert.ok(raw.includes('account script listing'), 'must prove the account cannot be enumerated');
+  assert.ok(raw.includes('account token management denied'), 'must prove token management is denied');
+  assert.ok(raw.includes('unproven is not proven'), 'warnings must fail the run');
+});
