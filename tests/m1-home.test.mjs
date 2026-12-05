@@ -122,3 +122,16 @@ test('favicons and manifest use relative paths and exact brand colours', () => {
   assert.equal(ico.readUInt16LE(2),1);
   assert.match(read('assets/brand/favicon.svg'),/prefers-color-scheme:dark/);
 });
+
+test('the contact action sits outside the collapsible navigation', () => {
+  const header = html.match(/<header class="site-header">.*?<\/header>/)?.[0] || '';
+  assert.match(header, /<\/nav><div class="header-actions"><a class="nav-contact" href="#contact">Contact<\/a><button class="menu-toggle"/);
+});
+
+test('demo CTA requires explicit enablement and a configured number', async () => {
+  const { demoHref } = await import('../scripts/demo-cta.mjs');
+  const config = JSON.parse(readFileSync(new URL('../config/inquiry.json', import.meta.url), 'utf8'));
+  assert.equal(demoHref(config), null, 'must stay off by default');
+  assert.equal(demoHref({ ...config, DEMO_CTA_ENABLED: true, verifiedPhone: '[TODO: verified phone]' }), null);
+  assert.equal(demoHref({ ...config, DEMO_CTA_ENABLED: true, verifiedPhone: '+254712345678' }), 'https://wa.me/254712345678');
+});
