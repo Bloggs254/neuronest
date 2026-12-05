@@ -558,3 +558,14 @@ test('review round 2: API failures, rollback scope and propagation tolerance', (
   assert.equal((raw.match(/sort_by\(\.created_at\)/g) || []).length >= 2, true, 'repo-level artifact lookups must sort by created_at');
   assert.ok(raw.includes('version_confirmed'), 'the ledger must state whether the version was confirmed');
 });
+
+test('an uncertain deploy outcome is treated as production possibly changed', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(/id: outcome/.test(raw), 'a step must assess the outcome after a failed deploy');
+  assert.ok(raw.includes('after a failed deploy step'), 'it must look for versions created by the failed command');
+  assert.ok(raw.includes('assuming production may have changed'), 'an unreadable version list must assume the worst');
+  assert.ok(/steps\.outcome\.outputs\.uncertain == 'yes'/.test(raw), 'the rollback must fire on an uncertain outcome');
+  assert.ok(raw.includes('deployment_uncertain'), 'the ledger must record the uncertainty');
+  const rollbackIf = raw.split('id: rollback')[1].split('uses:')[0];
+  assert.ok(rollbackIf.includes('always()'), 'the rollback must be reachable after a failed deploy step');
+});
