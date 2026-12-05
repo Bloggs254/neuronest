@@ -527,3 +527,13 @@ test('the ledger distinguishes "verification never ran" from "verification faile
   assert.ok(raw.includes("'not-run'"), 'a skipped verification must not be recorded as a failure');
   assert.ok(raw.includes('deployment_attempted'), 'the ledger must state whether a deploy was attempted');
 });
+
+test('the deployed version is tied to this run, not merely the newest one', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(/command: deploy --tag/.test(raw), 'the deploy must tag the version with the commit');
+  assert.ok(raw.includes('versions-before.txt'), 'snapshot versions before deploying');
+  assert.ok(!raw.includes('sort_by(.created_on) | last'), 'newest by creation time is not proof of ownership');
+  assert.ok(raw.includes('workers/tag'), 'identify by the tag wrangler was given');
+  assert.ok(raw.includes('refusing to guess which one is ours'), 'multiple new versions must fail closed');
+  assert.ok(raw.includes('created no new Worker version'), 'a no-op deploy must fail');
+});

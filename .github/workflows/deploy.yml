@@ -138,6 +138,17 @@ jobs:
       - name: Assert the artifact still carries its deploy config
         run: node scripts/deploy-config.mjs --check
 
+      - name: Snapshot Worker versions before deploying
+        id: before
+        env:
+          CF_API: https://api.cloudflare.com/client/v4
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$CF_API/accounts/$ACCOUNT/workers/scripts/$NEURONEST_WORKER/versions?per_page=50"             | jq -r '(.result // [])[].id' | sort > "$RUNNER_TEMP/versions-before.txt"
+          echo "versions before this release: $(wc -l < "$RUNNER_TEMP/versions-before.txt")"
+
       - name: Deploy with wrangler
         id: deploy
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
@@ -145,7 +156,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.171.0"  # pinned: verified to accept account-owned (cfat_) tokens
-          command: deploy
+          command: deploy --tag "${{ github.event.workflow_run.head_sha }}" --message "release ${{ github.event.workflow_run.head_sha }}"
 
       - name: Capture the deployed version id
         id: version
@@ -156,11 +167,30 @@ jobs:
           PREVIOUS_GOOD: ${{ steps.previous.outputs.previous_good }}
         run: |
           set -euo pipefail
-          # wrangler-action exposes command-output / deployment-url, not a version id,
-          # so read it from the API: newest version of this Worker after the deploy.
-          VID="$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$CF_API/accounts/$ACCOUNT/workers/scripts/$NEURONEST_WORKER/versions?per_page=25"             | jq -r '(.result // []) | sort_by(.created_on) | last | .id // empty')"
-          if [ -z "$VID" ]; then
-            VID="$(printf '%s' "${{ steps.deploy.outputs.command-output }}" | grep -oiE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | tail -n1 || true)"
+          # A version is ours only if we can tie it to this run. Two independent proofs:
+          # the tag wrangler was given (the commit SHA), and the set difference against
+          # the snapshot taken before the deploy. "Newest by created_on" is never enough,
+          # because a concurrent deploy could create something newer.
+          SHA="${{ github.event.workflow_run.head_sha }}"
+          LIST="$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$CF_API/accounts/$ACCOUNT/workers/scripts/$NEURONEST_WORKER/versions?per_page=50")"
+          TAGGED="$(printf '%s' "$LIST" | jq -r --arg sha "$SHA" '
+            (.result // []) | map(select((.annotations["workers/tag"] // "") == $sha)) | .[0].id // empty')"
+          AFTER="$(printf '%s' "$LIST" | jq -r '(.result // [])[].id' | sort)"
+          printf '%s' "$AFTER" > "$RUNNER_TEMP/versions-after.txt"
+          NEW="$(comm -13 "$RUNNER_TEMP/versions-before.txt" "$RUNNER_TEMP/versions-after.txt" | head -n 5 || true)"
+          NEW_COUNT="$(printf '%s' "$NEW" | grep -c . || true)"
+          if [ -n "$TAGGED" ]; then
+            VID="$TAGGED"
+            echo "version identified by tag $SHA"
+          elif [ "$NEW_COUNT" = "1" ]; then
+            VID="$NEW"
+            echo "version identified by set difference"
+          elif [ "$NEW_COUNT" = "0" ]; then
+            echo "::error::Deploy reported success but created no new Worker version."
+            exit 1
+          else
+            echo "::error::$NEW_COUNT new versions appeared during this deploy; refusing to guess which one is ours."
+            exit 1
           fi
           if [ -z "$VID" ]; then
             echo "::error::Deployed, but the resulting Worker version id could not be determined."
