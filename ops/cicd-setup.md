@@ -20,27 +20,32 @@ unlimited Actions minutes; Cloudflare Workers static assets → free).
 
 ---
 
-## Part A — Cloudflare token (worker-scoped, nothing account-wide)
+## Part A — Cloudflare token (restricted to the neuronest Worker, nothing account-wide)
 
-1. Cloudflare dashboard → **My Profile → API Tokens → Create Token**.
-2. Pick the **"Edit Cloudflare Workers"** template (or "Create custom token" and
-   mirror it).
-3. Set permissions to exactly this and nothing more:
-   - **Account · Workers Scripts → Edit** (this is the only write: it allows
-     `wrangler deploy`, `versions upload/deploy`, `rollback`).
-   - **Account · Account Settings → Read**
-   - **User · User Details → Read**
-   - **User · Memberships → Read**
-4. **Resource scope:** narrow it to the `neuronest` worker. If the UI only offers
-   an account-level "Workers Scripts" scope, that is the floor — but make sure the
-   token has **no Zone/DNS, no KV, no R2, no D1, no Workers Routes, no SSL**
-   permission. (This is what "the token cannot touch DNS, Zoho records or any
-   other app" means, structurally.)
-5. **Create**, then **copy the token value** — you paste it once in Part D.
+Cloudflare now supports **per-Worker** access for API tokens (Workers roles and
+scopes), so this is genuinely one Worker and nothing else — not an account-wide
+permission.
 
-> Why so narrow: this token is the only thing in the pipeline that can publish.
-> Keeping it scripts-only means a leaked token can deploy/roll back a Worker but
-> can never change a DNS record, a route, or another application.
+1. Cloudflare dashboard → **My Profile → API Tokens → Create Token** →
+   **Create custom token**.
+2. Under **Permissions**, choose the Workers role for this token:
+   - **Workers → Editor**, with scope **Individual Workers → `neuronest`**.
+3. Change nothing else. No Zone/DNS, no Workers Routes, no KV, no R2, no D1, no
+   SSL, no Account Settings, no billing.
+4. Optionally set a **90-day expiry** and a note: `neuronest CI deploy`.
+5. **Create**, then copy the token value — you paste it once, in Part D.
+
+Verified against Cloudflare's own docs: for an **existing** Worker, `wrangler
+deploy`, `wrangler rollback` and `wrangler versions deploy` all need only
+**Editor for that Worker**; creating a *new* Worker would need product-level
+Admin, which this token deliberately lacks. Because routes and the custom domain
+are already attached and the deploy never changes them, no Workers Routes
+permission is required.
+
+> Why this is safe: a leaked token can deploy or roll back `neuronest` and
+> nothing else — it cannot create or delete Workers, cannot touch DNS or Zoho
+> records, and cannot reach Mission Control, HeartDesk, OpenDuka or any other
+> application.
 
 ---
 
@@ -86,8 +91,12 @@ Pull requests read/write) and nothing else.
 1. Repo → **Settings → Environments → New environment** → name it `production`.
 2. **Required reviewers →** add **`Bloggs254`** (your personal account) and only
    that account. Leave "Allow administrators to bypass" **off**.
-3. **Deployment branches → Selected branches → `main`** (or leave "All branches"
-   if the UI makes that simpler — the workflow itself only runs on `main`).
+3. **Deployment branches → Selected branches → `main`** — set this, do not leave
+   it on "All branches". This is a hard control, not a formality: an environment
+   secret can only be read by a job whose ref is allowed by this policy, so a
+   workflow on any other branch cannot reach the Cloudflare token even if someone
+   approves it.
+4. **Environment secrets** live on the environment, not the repo (Part D).
 
 This is what pauses the deploy job in a "waiting" state and shows you the
 **Review deployments → Approve and deploy** button. Nothing is uploaded until
@@ -95,17 +104,21 @@ you click it.
 
 ---
 
-## Part D — the Cloudflare secret (repo-level)
+## Part D — the Cloudflare secret, inside the `production` environment
 
-1. Repo → **Settings → Secrets and variables → Actions → New repository secret**.
+1. Repo → **Settings → Environments → `production` → Environment secrets → Add secret**.
 2. Name = `CLOUDFLARE_API_TOKEN`, value = the token from Part A.
 
-The secret is repo-level (not environment-scoped) on purpose: the `deploy` job is
-still gated by the Part C required reviewer, while `rollback` — which only moves
-production *backward* to an already-approved version — stays fast and does not
-wait for a human. Only `deploy.yml` and `rollback.yml` reference this secret;
-`ci.yml` never does. Neither workflow can be edited without a code-owner review
-(Part F), and no agent identity holds the `Workflows` permission.
+The secret is **environment-scoped, not repo-scoped**. Only a job that declares
+`environment: production` can read it, and only from `main` (Part C, step 3) —
+which is exactly the one job you approve. `ci.yml`, pull requests and any other
+branch never see it, so there is nothing to steal from a workflow run that you
+have not approved.
+
+That same approval now covers deploy, verification **and** the immediate rollback
+if verification fails: they are steps in one job, not a chain that could call a
+second dispatcher. The manual `Rollback` workflow also declares the environment,
+so it carries the same credential rules.
 
 **Also add the account identifier as a plain variable, not a secret:**
 

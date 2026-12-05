@@ -1,15 +1,15 @@
 # Deploy — release the exact CI-built artifact for a commit to production.
 #
-# Two ways in:
-#   * workflow_run: when the CI workflow for `main` completes successfully, this
-#     arms a production deployment of the EXACT commit CI built (head_sha).
-#   * workflow_dispatch: manual, optional `sha` input (defaults to current main tip).
+# One job, one approval. The owner approves the `production` environment for a
+# specific workflow run, and that single approval covers the whole sequence:
+# deploy, verify, and (if verification fails) roll back and verify recovery.
+# The Cloudflare credential is an environment secret, so it exists only inside
+# this approved job. No other job, workflow or branch can read it.
 #
-# Nothing is published until the owner approves the `production` environment
-# (required reviewer = the owner's personal account only). The job is serialised
-# with a concurrency group, and a stale-SHA guard refuses to deploy a commit that
-# is no longer the tip of `main` (so a change merged while approval was pending
-# can never overwrite a newer one, and two deploys can never run concurrently).
+# Entry point: CI finishing successfully on `main`. There is no manual SHA input,
+# so the commit on the approval screen is always the commit that gets deployed.
+# A stale-SHA guard refuses to publish if `main` moved while approval was pending,
+# and the concurrency group serialises releases.
 
 name: Deploy
 
@@ -18,71 +18,84 @@ on:
     workflows: ["CI"]
     types: [completed]
     branches: [main]
-  workflow_dispatch:
-    inputs:
-      sha:
-        description: "Commit SHA to deploy (default: current tip of main)"
-        required: false
-        type: string
 
 permissions:
   contents: read
   actions: read
 
+env:
+  PRODUCTION_URL: https://neuronest.co.ke
+
 jobs:
   deploy:
-    name: Deploy to production
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    name: Release to production
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: production
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://neuronest.co.ke
     concurrency:
       group: production-deploy
       cancel-in-progress: false
-    outputs:
-      version_id: ${{ steps.version.outputs.version_id }}
-      deploy_sha: ${{ steps.sha.outputs.deploy_sha }}
     steps:
-      - name: Resolve deploy SHA and reject stale deploys
+      - name: Check out the approved commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Read the rollback target before touching production
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          mkdir -p .ledger
+          RUN_ID="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=last-known-good&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
+          PREV=""
+          if [ -n "$RUN_ID" ]; then
+            gh run download "$RUN_ID" --name last-known-good --dir .ledger/lkg >/dev/null 2>&1 || true
+            PREV="$(tr -d '\r\n' < .ledger/lkg/last-known-good.txt 2>/dev/null || true)"
+          fi
+          if [ -z "$PREV" ] && [ -f ops/last-known-good.json ]; then
+            PREV="$(python3 -c 'import json; print(json.load(open("ops/last-known-good.json"))["version_id"])')"
+            echo "::notice::No ledger yet; using the seeded rollback target from ops/last-known-good.json"
+          fi
+          echo "previous_good=$PREV" >> "$GITHUB_OUTPUT"
+          echo "::notice::Rollback target for this release: ${PREV:-none recorded}"
+
+      - name: Guard - the approved commit must still be the tip of main
         id: sha
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          SHA="${{ github.event.workflow_run.head_sha }}"
           MAIN_TIP="$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)"
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            SHA="${{ github.event.workflow_run.head_sha }}"
-          else
-            SHA="${{ inputs.sha }}"
-            [ -z "$SHA" ] && SHA="$MAIN_TIP"
-          fi
           echo "deploy_sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "main_tip=$MAIN_TIP" >> "$GITHUB_OUTPUT"
           if [ "$SHA" != "$MAIN_TIP" ]; then
-            echo "::error::Refusing to deploy $SHA: main has moved to $MAIN_TIP."
-            echo "::error::A newer commit landed while this deploy was waiting. Re-run CI/deploy for the new tip. Never forward-deploy a stale SHA; use Rollback to go backwards."
+            echo "::error::Refusing to deploy $SHA: main has moved to $MAIN_TIP since this run was approved."
+            echo "::error::Nothing was published. Re-run CI for the new tip; use Rollback only to move backwards."
             exit 1
           fi
-          echo "Deploying exact commit $SHA (current main tip)."
+          echo "Deploying the approved commit $SHA (current main tip)."
 
-      - name: Check out the deploy SHA
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ steps.sha.outputs.deploy_sha }}
-          persist-credentials: false
-
-      - name: Download the CI-built dist artifact for this exact SHA
+      - name: Download the CI-built dist artifact for this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          SHA="${{ steps.sha.outputs.deploy_sha }}"
+          set -euo pipefail
+          SHA="${{ github.event.workflow_run.head_sha }}"
           RUN_ID="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=dist-$SHA&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')"
           if [ -z "$RUN_ID" ]; then
-            echo "::error::No CI artifact 'dist-$SHA' found — this commit was never built by CI (or the artifact expired)."
+            echo "::error::No CI artifact 'dist-$SHA' found. This commit was not built by CI, or the artifact expired."
             exit 1
           fi
           gh run download "$RUN_ID" --name "dist-$SHA" --dir dist
+          echo "Artifact for $SHA downloaded; deploying exactly what CI built and tested."
 
-      - name: Assert the artifact still carries deploy config
+      - name: Assert the artifact still carries its deploy config
         run: node scripts/deploy-config.mjs --check
 
       - name: Deploy with wrangler
@@ -93,43 +106,31 @@ jobs:
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
 
-      - name: Capture deployed version_id
+      - name: Capture the deployed version id
         id: version
         run: |
+          set -euo pipefail
           VID="${{ steps.deploy.outputs.deployment-id }}"
           if [ -z "$VID" ]; then
             VID="$(printf '%s' "${{ steps.deploy.outputs.command-stdout }}" | grep -oiE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | tail -n1)"
           fi
           if [ -z "$VID" ]; then
-            echo "::error::Could not determine the deployed version_id from wrangler output."
+            echo "::error::Could not determine the deployed version id from wrangler output."
             exit 1
           fi
           echo "version_id=$VID" >> "$GITHUB_OUTPUT"
           echo "Deployed version: $VID"
 
-  verify:
-    name: Verify production
-    needs: deploy
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - name: Check out the deployed SHA
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.deploy.outputs.deploy_sha }}
-          persist-credentials: false
-      - name: Run post-release verification
+      - name: Verify production
         id: verify
+        continue-on-error: true
         env:
-          NEURONEST_BASE_URL: https://neuronest.co.ke
+          NEURONEST_BASE_URL: ${{ env.PRODUCTION_URL }}
         run: |
           set +e
           python3 scripts/post-release-verify.py --output "$RUNNER_TEMP/verify-results.json"
           rc=$?
           set -e
-          echo "verifier exit code: $rc"
           python3 - <<'PY'
           import json, os
           p = os.path.join(os.environ["RUNNER_TEMP"], "verify-results.json")
@@ -141,48 +142,49 @@ jobs:
               detail = r.get("detail") or ""
               print(("PASS  " if r.get("pass") else "FAIL  ") + r["check"] + ("  " + detail if detail else ""))
           PY
+          echo "verifier exit code: $rc"
           exit "$rc"
-      - name: Upload verification results
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: verify-results-${{ needs.deploy.outputs.deploy_sha }}
-          path: ${{ runner.temp }}/verify-results.json
-          if-no-files-found: warn
-          retention-days: 30
 
-  record:
-    name: Record audit line and last-known-good
-    needs: [deploy, verify]
-    if: ${{ always() && needs.deploy.result != 'skipped' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Append ledger line and update last-known-good
-        id: record
+      - name: Roll back immediately if verification failed
+        id: rollback
+        if: ${{ steps.verify.outcome == 'failure' && steps.previous.outputs.previous_good != '' }}
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          command: rollback ${{ steps.previous.outputs.previous_good }} --yes
+
+      - name: Verify recovery after rollback
+        id: recovery
+        if: ${{ steps.rollback.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          NEURONEST_BASE_URL: ${{ env.PRODUCTION_URL }}
+        run: |
+          sleep 20
+          python3 scripts/post-release-verify.py --output "$RUNNER_TEMP/recovery-results.json"
+
+      - name: Record the audit line and the rollback pointer
+        if: ${{ always() }}
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: deploy
-          SHA: ${{ needs.deploy.outputs.deploy_sha }}
-          VERSION_ID: ${{ needs.deploy.outputs.version_id }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          VERSION_ID: ${{ steps.version.outputs.version_id }}
           RUN_ID: ${{ github.run_id }}
-          TRIGGERED_BY: ${{ github.actor }}
-          TEST_RESULT: ${{ github.event_name == 'workflow_run' && 'pass' || 'n/a' }}
-          VERIFY_RESULT: ${{ needs.verify.result == 'success' && 'pass' || 'fail' }}
-          CONCLUSION: ${{ needs.deploy.result == 'success' && needs.verify.result == 'success' && 'success' || 'failed' }}
+          TRIGGERED_BY: ${{ github.event.workflow_run.actor.login }}
+          TEST_RESULT: pass
+          VERIFY_RESULT: ${{ steps.verify.outcome == 'success' && 'pass' || 'fail' }}
+          PREV_GOOD: ${{ steps.previous.outputs.previous_good }}
+          ROLLED_BACK_TO: ${{ steps.rollback.outcome == 'success' && steps.previous.outputs.previous_good || '' }}
+          RECOVERY_RESULT: ${{ steps.recovery.outcome == 'success' && 'pass' || (steps.rollback.outcome == 'success' && 'fail' || 'not-attempted') }}
+          APPROVAL: production environment, owner-approved
         run: |
           set -uo pipefail
-          REPO="${{ github.repository }}"
           mkdir -p .ledger
-          PREV_GOOD=""
-          LKG_RUN="$(gh api "repos/$REPO/actions/artifacts?name=last-known-good&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
-          if [ -n "$LKG_RUN" ]; then
-            (gh run download "$LKG_RUN" --name last-known-good --dir .ledger/lkg >/dev/null 2>&1 || true)
-            PREV_GOOD="$(tr -d '\r\n' < .ledger/lkg/last-known-good.txt 2>/dev/null || true)"
-          fi
-          HIST_RUN="$(gh api "repos/$REPO/actions/artifacts?name=deploy-history&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
+          HIST_RUN="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=deploy-history&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
           if [ -n "$HIST_RUN" ]; then
-            (gh run download "$HIST_RUN" --name deploy-history --dir .ledger/hist >/dev/null 2>&1 || true)
+            gh run download "$HIST_RUN" --name deploy-history --dir .ledger/hist >/dev/null 2>&1 || true
             if [ -f .ledger/hist/deploy-history.jsonl ]; then
               cp .ledger/hist/deploy-history.jsonl deploy-history.jsonl
             else
@@ -191,7 +193,6 @@ jobs:
           else
             : > deploy-history.jsonl
           fi
-          export PREV_GOOD
           python3 - <<'PY'
           import json, os, datetime
           line = {
@@ -203,28 +204,42 @@ jobs:
               "test_result": os.environ["TEST_RESULT"],
               "verify_result": os.environ["VERIFY_RESULT"],
               "triggered_by": os.environ["TRIGGERED_BY"],
-              "approval": "environment reviewer: production",
+              "approval": os.environ["APPROVAL"],
+              "rolled_back_to": os.environ["ROLLED_BACK_TO"],
+              "recovery_result": os.environ["RECOVERY_RESULT"],
               "previous_good_version": os.environ["PREV_GOOD"],
-              "conclusion": os.environ["CONCLUSION"],
           }
           with open("deploy-history.jsonl", "a", encoding="utf-8") as f:
               f.write(json.dumps(line) + "\n")
-          if os.environ["CONCLUSION"] == "success":
+          print("ledger:", json.dumps(line))
+          good = line["verify_result"] == "pass" and line["version_id"]
+          target = line["version_id"] if good else line["previous_good_version"]
+          if target:
               with open("last-known-good.txt", "w", encoding="utf-8") as f:
-                  f.write(os.environ["VERSION_ID"] + "\n")
-          elif os.environ["PREV_GOOD"]:
-              with open("last-known-good.txt", "w", encoding="utf-8") as f:
-                  f.write(os.environ["PREV_GOOD"] + "\n")
+                  f.write(target + "\n")
           PY
-      - name: Upload ledger
-        if: always()
+
+      - name: Upload verification and recovery results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verify-results-${{ github.event.workflow_run.head_sha }}
+          path: |
+            ${{ runner.temp }}/verify-results.json
+            ${{ runner.temp }}/recovery-results.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload the audit ledger
+        if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: deploy-history
           path: deploy-history.jsonl
           if-no-files-found: error
           retention-days: 90
-      - name: Upload last-known-good pointer
+
+      - name: Upload the rollback pointer
         if: ${{ always() && hashFiles('last-known-good.txt') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -233,18 +248,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
-  rollback:
-    name: Trigger rollback (verify failed)
-    needs: [deploy, verify, record]
-    if: ${{ always() && needs.deploy.result == 'success' && needs.verify.result == 'failure' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Dispatch rollback to last-known-good
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Fail the run if production did not verify
+        if: ${{ steps.verify.outcome == 'failure' }}
         run: |
-          echo "::warning::Post-deploy verification failed for ${{ needs.deploy.outputs.deploy_sha }}. Dispatching rollback to last-known-good."
-          gh workflow run rollback.yml
+          if [ "${{ steps.rollback.outcome }}" = "success" ]; then
+            echo "::error::Verification failed for version ${{ steps.version.outputs.version_id }}. Rolled back to ${{ steps.previous.outputs.previous_good }}; recovery verification: ${{ steps.recovery.outcome }}."
+          else
+            echo "::error::Verification failed for version ${{ steps.version.outputs.version_id }} and no rollback target was available. Production needs attention now."
+          fi
+          exit 1

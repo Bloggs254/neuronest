@@ -1,13 +1,17 @@
 # Rollback — return production to the last-known-good version (or a chosen one).
 #
-# One action, no retry loop: roll back, re-run the verifier to PROVE recovery,
-# then write the audit line. Triggered manually by the owner/Orion, or dispatched
-# automatically by deploy.yml when post-deploy verification fails.
+# This is the MANUAL recovery path. The automatic one lives inside deploy.yml and
+# needs no extra approval: if post-deploy verification fails, that same approved
+# job rolls back immediately and re-verifies.
 #
-# Rollback only ever moves production BACKWARD to a version that was already
-# owner-approved, so it is intentionally NOT gated by the production environment
-# reviewer — recovery must be fast. It serialises with deploys via the same
-# concurrency group so it can never race an in-flight deploy.
+# This workflow exists for the case where production is wrong and no release is in
+# flight. It carries the same `production` environment as deploy.yml because the
+# Cloudflare credential is an environment secret — so it can only run from `main`
+# (the environment's branch policy) and it records who ran it.
+#
+# One action, no retry loop: roll back, re-run the verifier to PROVE recovery,
+# then write the audit line. It serialises with releases via the same concurrency
+# group, so it can never race an in-flight deploy.
 
 name: Rollback
 
@@ -18,10 +22,18 @@ on:
         description: "Worker version id to roll back to (default: last-known-good)"
         required: false
         type: string
+      reason:
+        description: "Why production is being rolled back (recorded in Cloudflare and the ledger)"
+        required: false
+        default: "manual rollback"
+        type: string
 
 permissions:
   contents: read
   actions: read
+
+env:
+  PRODUCTION_URL: https://neuronest.co.ke
 
 concurrency:
   group: production-deploy
@@ -31,27 +43,31 @@ jobs:
   rollback:
     name: Roll back production and verify recovery
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://neuronest.co.ke
     steps:
-      - name: Resolve target version
+      - name: Resolve the target version
         id: target
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -uo pipefail
           TARGET="${{ inputs.version_id }}"
           if [ -z "$TARGET" ]; then
             LKG_RUN="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=last-known-good&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
             if [ -n "$LKG_RUN" ]; then
-              (gh run download "$LKG_RUN" --name last-known-good --dir .lkg >/dev/null 2>&1 || true)
+              gh run download "$LKG_RUN" --name last-known-good --dir .lkg >/dev/null 2>&1 || true
               TARGET="$(tr -d '\r\n' < .lkg/last-known-good.txt 2>/dev/null || true)"
             fi
           fi
           if [ -z "$TARGET" ]; then
-            echo "::error::No last-known-good version recorded and no version_id supplied. Roll back from the Cloudflare dashboard instead, then record it in a fresh run."
+            echo "::error::No last-known-good version recorded and no version_id supplied. Roll back from the Cloudflare dashboard instead, then record the version in a fresh run."
             exit 1
           fi
           echo "target_version=$TARGET" >> "$GITHUB_OUTPUT"
-          echo "Rolling back to version: $TARGET"
+          echo "::notice::Rolling back to version $TARGET"
 
       - name: Check out source (for the verifier)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -64,12 +80,13 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          command: rollback ${{ steps.target.outputs.target_version }}
+          command: rollback ${{ steps.target.outputs.target_version }} --yes --message "${{ inputs.reason }}"
 
       - name: Verify recovery against production
         id: verify
+        continue-on-error: true
         env:
-          NEURONEST_BASE_URL: https://neuronest.co.ke
+          NEURONEST_BASE_URL: ${{ env.PRODUCTION_URL }}
         run: |
           set +e
           python3 scripts/post-release-verify.py --output "$RUNNER_TEMP/verify-results.json"
@@ -86,11 +103,11 @@ jobs:
               detail = r.get("detail") or ""
               print(("PASS  " if r.get("pass") else "FAIL  ") + r["check"] + ("  " + detail if detail else ""))
           PY
+          echo "verifier exit code: $rc"
           exit "$rc"
 
-      - name: Record rollback in the audit ledger
+      - name: Record the rollback in the audit ledger
         if: always()
-        id: record
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: rollback
@@ -98,22 +115,15 @@ jobs:
           VERSION_ID: ${{ steps.target.outputs.target_version }}
           RUN_ID: ${{ github.run_id }}
           TRIGGERED_BY: ${{ github.actor }}
-          TEST_RESULT: n/a
+          REASON: ${{ inputs.reason }}
           VERIFY_RESULT: ${{ steps.verify.outcome == 'success' && 'pass' || 'fail' }}
-          CONCLUSION: ${{ steps.rollback.outcome == 'success' && steps.verify.outcome == 'success' && 'success' || 'failed' }}
+          APPROVAL: production environment, owner-approved
         run: |
           set -uo pipefail
-          REPO="${{ github.repository }}"
           mkdir -p .ledger
-          PREV_GOOD=""
-          LKG_RUN="$(gh api "repos/$REPO/actions/artifacts?name=last-known-good&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
-          if [ -n "$LKG_RUN" ]; then
-            (gh run download "$LKG_RUN" --name last-known-good --dir .ledger/lkg >/dev/null 2>&1 || true)
-            PREV_GOOD="$(tr -d '\r\n' < .ledger/lkg/last-known-good.txt 2>/dev/null || true)"
-          fi
-          HIST_RUN="$(gh api "repos/$REPO/actions/artifacts?name=deploy-history&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
+          HIST_RUN="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=deploy-history&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
           if [ -n "$HIST_RUN" ]; then
-            (gh run download "$HIST_RUN" --name deploy-history --dir .ledger/hist >/dev/null 2>&1 || true)
+            gh run download "$HIST_RUN" --name deploy-history --dir .ledger/hist >/dev/null 2>&1 || true
             if [ -f .ledger/hist/deploy-history.jsonl ]; then
               cp .ledger/hist/deploy-history.jsonl deploy-history.jsonl
             else
@@ -122,7 +132,6 @@ jobs:
           else
             : > deploy-history.jsonl
           fi
-          export PREV_GOOD
           python3 - <<'PY'
           import json, os, datetime
           line = {
@@ -131,23 +140,29 @@ jobs:
               "sha": os.environ["SHA"],
               "run_id": os.environ["RUN_ID"],
               "version_id": os.environ["VERSION_ID"],
-              "test_result": os.environ["TEST_RESULT"],
+              "reason": os.environ["REASON"],
+              "test_result": "n/a",
               "verify_result": os.environ["VERIFY_RESULT"],
               "triggered_by": os.environ["TRIGGERED_BY"],
-              "approval": "environment reviewer: production",
-              "previous_good_version": os.environ["PREV_GOOD"],
-              "conclusion": os.environ["CONCLUSION"],
+              "approval": os.environ["APPROVAL"],
           }
           with open("deploy-history.jsonl", "a", encoding="utf-8") as f:
               f.write(json.dumps(line) + "\n")
-          if os.environ["CONCLUSION"] == "success":
+          if line["verify_result"] == "pass":
               with open("last-known-good.txt", "w", encoding="utf-8") as f:
-                  f.write(os.environ["VERSION_ID"] + "\n")
-          elif os.environ["PREV_GOOD"]:
-              with open("last-known-good.txt", "w", encoding="utf-8") as f:
-                  f.write(os.environ["PREV_GOOD"] + "\n")
+                  f.write(line["version_id"] + "\n")
           PY
-      - name: Upload ledger
+
+      - name: Upload verification results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rollback-verify-${{ github.run_id }}
+          path: ${{ runner.temp }}/verify-results.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload the audit ledger
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -155,7 +170,8 @@ jobs:
           path: deploy-history.jsonl
           if-no-files-found: error
           retention-days: 90
-      - name: Upload last-known-good pointer
+
+      - name: Upload the rollback pointer
         if: ${{ always() && hashFiles('last-known-good.txt') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -163,3 +179,9 @@ jobs:
           path: last-known-good.txt
           if-no-files-found: warn
           retention-days: 90
+
+      - name: Fail if recovery did not verify
+        if: ${{ steps.verify.outcome == 'failure' }}
+        run: |
+          echo "::error::Rolled back to ${{ steps.target.outputs.target_version }} but production still failed verification. This needs a human now: check the verification artifact, then roll back further or fix forward."
+          exit 1

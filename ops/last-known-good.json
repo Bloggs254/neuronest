@@ -1,0 +1,7 @@
+{
+  "_comment": "Seeded rollback target: the version that was live before the pipeline existed. deploy.yml falls back to this when no last-known-good ledger artifact exists yet, so the very first automated release always has a proven rollback target.",
+  "version_id": "1119958a-1080-43e9-8fa0-555c465c1e65",
+  "commit": "bbef8e6",
+  "recorded_at": "2026-12-05T00:00:00Z",
+  "note": "Live production version after the v2 publication, verified 22/22 by migration/13-post-release-verify.py."
+}

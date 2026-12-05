@@ -15,16 +15,21 @@ codex/*  orion/*                     (agents push feature branches only)
              └── Deploy (workflow_run, CI success)  ->  PAUSED, waiting
                   └── owner clicks "Approve and deploy"   (production env, Bloggs254 only)
                        └── wrangler deploy -> capture version_id
-                            └── Verify (post-release-verify.py)  ->  on failure -> Rollback
-                                 └── Record (audit ledger + last-known-good)
+                            └── Verify (post-release-verify.py)
+                                 └── on failure: wrangler rollback <previous> -> verify recovery
+                                      └── Record (audit ledger + last-known-good)
 ```
 
 Key invariants:
 - **Merge ≠ release.** A merge only *arms* a deploy; the owner still approves it.
 - **Approved commit == deployed commit.** Deploy downloads the exact `dist-<sha>`
   artifact CI built and re-asserts the SHA is still the tip of `main`.
-- **Rollback only goes backward** to an already-approved version, so it needs no
-  human gate and must be fast.
+- **Rollback runs inside the approved job.** If verification fails, the same job
+  rolls back and re-verifies, so recovery needs no second approval. Manual
+  `Rollback` also declares the `production` environment (same credential rules,
+  `main` only).
+- **The credential is environment-scoped.** Only a job that declares
+  `production`, on `main`, after owner approval, can read it.
 
 ---
 
@@ -125,21 +130,20 @@ For every case: **what the owner sees → what Orion does → who is told → sa
   untouched.
 
 ### 6. Failed post-deploy verify (the verifier runs red after a deploy)
-- **Owner sees:** the deploy succeeded but the **Verify** job is red, and a
-  **Rollback** workflow is dispatched automatically.
-- **Orion does:** check the Rollback run. It rolls production back to
-  `last-known-good`, then re-runs the verifier to prove recovery. Confirm the
-  rollback run ends `conclusion: success` and its verifier is green — do not
-  assume recovery, read the verifier's PASS/FAIL lines.
+- **Owner sees:** one Deploy run, red, with a `Roll back immediately if
+  verification failed` step that succeeded and a `Verify recovery after rollback`
+  step. No second workflow is dispatched.
+- **Orion does:** read the run. The ledger line has `verify_result: fail`,
+  `rolled_back_to`, and `recovery_result`. Recovery counts only if
+  `recovery_result: pass` — read the verifier's PASS/FAIL lines, never assume.
 - **Who is told:** Bloggs immediately (a bad version was briefly live and has
   been rolled back); the agent whose change it was.
-- **Safe end state:** production back on the last-known-good version, verified.
-  The ledger has both a `deploy … verify_result: fail` line and a
-  `rollback … conclusion: success` line.
+- **Safe end state:** production back on the previous verified version, and the
+  run still marked failed so it cannot be mistaken for a release.
 
 ### 7. Rollback that itself fails
-- **Owner sees:** the Rollback run is red (either `wrangler rollback` failed, or
-  the post-rollback verifier still fails).
+- **Owner sees:** the Deploy run is red with either the rollback step or the
+  recovery-verification step failed (a manual Rollback run can fail the same way).
 - **Orion does:** read which step failed. If `wrangler rollback` failed, roll back
   manually from the Cloudflare dashboard (**Workers → neuronest → Deployments →
   previous version → promote**) to the version named in the ledger's

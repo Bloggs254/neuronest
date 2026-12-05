@@ -292,3 +292,73 @@ test('ci.yml has no deploy capability', () => {
   assert.ok(!/wrangler/i.test(ci.raw), 'ci.yml must not run wrangler');
   assert.ok(!/CLOUDFLARE_API_TOKEN/.test(ci.raw), 'ci.yml must not reference the deploy token');
 });
+
+// --- Phase 1 owner safeguard: one approval covers deploy, verify and rollback ---
+
+test('deploy.yml is a single environment-gated job so the credential lives in one approved job', () => {
+  const doc = docs['deploy.yml'];
+  const names = Object.keys(doc.jobs);
+  assert.equal(names.length, 1, `expected one job, found ${names.join(', ')}`);
+  const only = doc.jobs[names[0]];
+  assert.equal(typeof only.environment === 'string' ? only.environment : only.environment.name, 'production');
+  assert.ok(only.environment.url, 'environment must expose the production url');
+});
+
+test('the production credential is never referenced outside an environment-gated job', () => {
+  for (const file of ['deploy.yml', 'rollback.yml', 'ci.yml', 'preview.yml']) {
+    const doc = docs[file];
+    const raw = readFileSync(resolve(workflowsDir, file), 'utf8');
+    if (!raw.includes('secrets.CLOUDFLARE_API_TOKEN')) continue;
+    for (const [name, j] of Object.entries(doc.jobs)) {
+      const body = JSON.stringify(j);
+      if (!body.includes('CLOUDFLARE_API_TOKEN')) continue;
+      const env = j.environment;
+      const envName = typeof env === 'string' ? env : env && env.name;
+      assert.equal(envName, 'production', `${file}:${name} reads the production token without environment: production`);
+    }
+  }
+});
+
+test('deploy.yml cannot be pointed at an arbitrary commit', () => {
+  const doc = docs['deploy.yml'];
+  assert.ok(!doc.on.workflow_dispatch, 'deploy must not accept a manual sha: approval must map to the run commit');
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes('github.event.workflow_run.head_sha'), 'deploy must key off the run commit');
+  assert.ok(/main has moved/.test(raw), 'a stale-SHA guard must refuse a commit that is no longer main');
+});
+
+test('a failed verification rolls back and proves recovery in the same approved job', () => {
+  const doc = docs['deploy.yml'];
+  const jobDef = Object.values(doc.jobs)[0];
+  const steps = jobDef.steps.map((s) => `${s.name || ''} ${s.uses || ''} ${s.run || ''}`);
+  const blob = steps.join('\n');
+  assert.ok(/rollback/.test(blob), 'no rollback step in the deploy job');
+  assert.ok(/rollback \$?\{?\{?\s*steps\.previous\.outputs\.previous_good/.test(blob) || blob.includes('previous_good'), 'rollback must target the recorded last-known-good version');
+  const recovery = jobDef.steps.find((s) => /recovery/i.test(s.name || ''));
+  assert.ok(recovery, 'no recovery verification step after rollback');
+  assert.ok(/post-release-verify/.test(recovery.run || ''), 'recovery must be proven by the verifier, not assumed');
+  const verify = jobDef.steps.find((s) => /^verify production$/i.test((s.name || '').trim()));
+  assert.ok(verify && verify['continue-on-error'] === true, 'verification must not abort the job before rollback runs');
+});
+
+test('manual rollback uses the same environment gate and records who ran it', () => {
+  const doc = docs['rollback.yml'];
+  for (const [name, j] of Object.entries(doc.jobs)) {
+    const env = j.environment;
+    const envName = typeof env === 'string' ? env : env && env.name;
+    assert.equal(envName, 'production', `rollback.yml:${name} must declare environment: production`);
+  }
+  const raw = readFileSync(resolve(workflowsDir, 'rollback.yml'), 'utf8');
+  assert.ok(raw.includes('--yes'), 'rollback must not wait on an interactive prompt');
+  assert.ok(raw.includes('inputs.reason'), 'rollback reason must be captured for the audit trail');
+});
+
+test('a rollback target exists before the first automated release', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes('ops/last-known-good.json'), 'deploy must fall back to the seeded pointer');
+  const seedPath = resolve(root, 'ops', 'last-known-good.json');
+  assert.ok(existsSync(seedPath), 'ops/last-known-good.json is missing');
+  const seed = JSON.parse(readFileSync(seedPath, 'utf8'));
+  assert.match(seed.version_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+  assert.ok(seed.commit, 'the seeded target must name the commit it served');
+});

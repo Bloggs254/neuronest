@@ -11,6 +11,8 @@ Every file delivered under this tree (mirrors the repo layout). One line each.
 | `.github/CODEOWNERS` | Owner-only review for `.github/workflows/**` and `scripts/post-release-verify.py`. |
 | `wrangler.preview.jsonc` | Separate preview worker config (`neuronest-preview`) so previews can never overwrite production. |
 | `scripts/post-release-verify.py` | Read-only post-deploy verifier: structural health plus the declarative content contract, mail records and TLS. |
+| `ops/last-known-good.json` | Seeded rollback target (the version live before the pipeline existed), so the first automated release is recoverable. |
+| `ops/cicd-safeguards.md` | The owner's eight Phase 1 conditions, each answered with the enforcing file, the test and the vendor citation. |
 | `ops/content-contract.json` | The published-content contract the verifier asserts: required and forbidden strings, the three work cards, asset sizes, Zoho MX/TXT. |
 | `tests/workflows.test.mjs` | Static policy tests: least privilege, environment gate, concurrency, pinned SHAs, secret hygiene, preview isolation, CODEOWNERS, no merge queue. |
 | `ops/deploy-history.jsonl` | Seed for the audit ledger (the live ledger is maintained as the `deploy-history` workflow artifact). |
