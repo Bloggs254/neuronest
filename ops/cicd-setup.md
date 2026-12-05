@@ -134,15 +134,22 @@ if verification fails: they are steps in one job, not a chain that could call a
 second dispatcher. The manual `Rollback` workflow also declares the environment,
 so it carries the same credential rules.
 
-**Also add the account identifier as a plain variable, not a secret:**
+**Also add the account identifier as an environment secret, not a variable:**
 
-1. Repo → **Settings → Secrets and variables → Actions → Variables → New repository variable**.
-2. Name = `CLOUDFLARE_ACCOUNT_ID`, value = your Cloudflare account ID (an
-   identifier, not a credential — it appears in dashboard URLs).
+1. Repo → **Settings → Environments → `production` → Environment secrets → Add secret**.
+2. Name = `CLOUDFLARE_ACCOUNT_ID`, value = your Cloudflare account ID.
+3. If `CLOUDFLARE_ACCOUNT_ID` already exists under **Settings → Secrets and
+   variables → Actions → Variables**, delete it once the secret is in place and the
+   pull request that reads the secret has merged. Do not delete it first: the
+   workflows in production read it as a variable today.
 
-`wrangler` cannot discover the account in CI, so both deploy and rollback pass it
-through `vars.CLOUDFLARE_ACCOUNT_ID`. Without it the deploy fails with an account
-error rather than publishing anything.
+It is an identifier rather than a credential, but as a secret GitHub masks it
+everywhere in the log, including step environment dumps. As a variable it was
+printed in clear, which is why it moved.
+
+`wrangler` cannot discover the account in CI, so deploy, rollback and verification
+all pass `secrets.CLOUDFLARE_ACCOUNT_ID`. Without it the deploy fails with an
+account error rather than publishing anything.
 
 *(Phase 2 only)* Add a second secret `CLOUDFLARE_PREVIEW_API_TOKEN` scoped to the
 `neuronest-preview` worker, once you decide to turn previews on.

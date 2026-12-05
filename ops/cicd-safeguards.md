@@ -220,3 +220,18 @@ Applied to the branch after the preliminary review, each with a policy test:
    isolation), zone access anything other than a clean denial is a FAIL, account
    script listing and token management must be denied or limited to the one Worker,
    and any remaining warning fails the run.
+
+---
+
+## Round 3 — account identifier moved to an environment secret
+
+`CLOUDFLARE_ACCOUNT_ID` was a repository variable, so GitHub printed it in every
+step environment dump. Two log lines in verification attempt #1 carried it. It is an
+identifier, not a credential, but it had no business being in a log.
+
+- All three workflows now read `secrets.CLOUDFLARE_ACCOUNT_ID` from the `production`
+  environment, so GitHub masks it everywhere.
+- The `add-mask` steps are gone. A masking command has to echo its argument, which
+  is the exact mechanism that exposed the value; secrets do not need it.
+- Policy tests assert that no workflow references `vars.CLOUDFLARE_ACCOUNT_ID` and
+  that no workflow contains a masking command.
