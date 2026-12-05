@@ -22,25 +22,39 @@ unlimited Actions minutes; Cloudflare Workers static assets → free).
 
 ## Part A — Cloudflare token (restricted to the neuronest Worker, nothing account-wide)
 
-Cloudflare now supports **per-Worker** access for API tokens (Workers roles and
-scopes), so this is genuinely one Worker and nothing else — not an account-wide
-permission.
+**Use the account token builder, not the user token builder.** The screen that
+offers only `Workers: Edit` with account-level scope is *My Profile → API Tokens*
+(a **user** token). Per-Worker scoping exists only on **account-owned** tokens.
 
-1. Cloudflare dashboard → **My Profile → API Tokens → Create Token** →
-   **Create custom token**.
-2. Under **Permissions**, choose the Workers role for this token:
-   - **Workers → Editor**, with scope **Individual Workers → `neuronest`**.
-3. Change nothing else. No Zone/DNS, no Workers Routes, no KV, no R2, no D1, no
-   SSL, no Account Settings, no billing.
-4. Optionally set a **90-day expiry** and a note: `neuronest CI deploy`.
-5. **Create**, then copy the token value — you paste it once, in Part D.
+1. `dash.cloudflare.com` → select the account that holds the `neuronest` Worker.
+2. Top-right account menu → **Manage Account** → left sidebar → **Account API tokens**.
+3. **Create Token** → name it `neuronest-deploy`.
+4. Permissions: scope **Specified Workers** → select **`neuronest`** → role **Editor**.
+5. Continue to summary and check it names only `neuronest` (not "entire account").
+6. **Create Token**, copy the value once (`cfat_` prefix) — it is pasted once, in Part D.
 
-Verified against Cloudflare's own docs: for an **existing** Worker, `wrangler
-deploy`, `wrangler rollback` and `wrangler versions deploy` all need only
-**Editor for that Worker**; creating a *new* Worker would need product-level
-Admin, which this token deliberately lacks. Because routes and the custom domain
-are already attached and the deploy never changes them, no Workers Routes
-permission is required.
+Verify the scope before wiring it in:
+
+    export CLOUDFLARE_API_TOKEN='cfat_...'
+    export CLOUDFLARE_ACCOUNT_ID='<your account id>'
+    export MBOTE_WORKERS='<real worker name 1> <real worker name 2>'
+    sh ops/verify-token-scope.sh
+
+It prints a PASS/FAIL table (token valid, `neuronest` readable, each Mbote Worker
+denied, no zone/DNS access) and exits non-zero if any check fails. A Mbote worker
+returning 200 means the scope is wrong — stop and rebuild the token.
+
+Verified against Cloudflare's own changelog and docs (2026-09-15 feature;
+account-token compatibility matrix lists Workers as supported; account tokens are
+generally available on all plans). `wrangler deploy` and `wrangler rollback` need
+only **Editor for that Worker**; a new Worker would need product-level Admin,
+which this token deliberately lacks, and no Routes permission is needed because
+the route and custom domain already exist and the deploy does not change them.
+
+Known unproven link: wrangler reading a `cfat_` account token from
+`CLOUDFLARE_API_TOKEN` is not explicitly documented. Test it in one command before
+the first release — `npx wrangler deploy --dry-run` with the token set. If wrangler
+rejects it, stop and tell Orion; do not fall back to an account-wide user token.
 
 > Why this is safe: a leaked token can deploy or roll back `neuronest` and
 > nothing else — it cannot create or delete Workers, cannot touch DNS or Zoho
