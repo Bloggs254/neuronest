@@ -455,3 +455,31 @@ test('the scope script fails closed on unproven checks', () => {
   assert.ok(raw.includes('account token management denied'), 'must prove token management is denied');
   assert.ok(raw.includes('unproven is not proven'), 'warnings must fail the run');
 });
+
+// --- credential verification corrections (round 3) ---
+
+test('the scope script proves access with the documented settings endpoint', () => {
+  const raw = readFileSync(resolve(root, 'ops', 'verify-token-scope.sh'), 'utf8');
+  assert.ok(raw.includes('/script-settings'), 'must use the documented metadata endpoint');
+  assert.ok(/204\)\s*printf 'PASS/.test(raw), 'an assets-only 204 must classify as PASS');
+  assert.ok(/401\|403\)\s*printf 'FAIL/.test(raw), 'a denied content read must classify as FAIL');
+  assert.ok(/404\)\s*printf 'FAIL/.test(raw), 'a missing Worker must classify as FAIL');
+});
+
+test('scope classification survives every response code (stubbed API)', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const script = resolve(root, 'ops', 'tests', 'verify_scenarios.py');
+  let r = spawnSync('python3', [script], { encoding: 'utf8', timeout: 120000 });
+  if (r.error && r.error.code === 'ENOENT') {
+    r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
+  }
+  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  assert.equal(r.status, 0, `scenario suite failed: ${out.slice(-600)}`);
+  assert.match(out, /11\/11 scenarios passed/, 'expected all scenarios to pass');
+});
+
+test('the sanitised report strips e-mail addresses as well as tokens', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'verify-token.yml'), 'utf8');
+  assert.ok(/@\[\\w\\-\]\+/.test(raw) || raw.includes('e-mail address'), 'redactor must strip e-mail addresses');
+  assert.ok(raw.includes('REDACTED'), 'redaction marker must be present');
+});

@@ -86,6 +86,7 @@ jobs:
               re.compile(r"\bcfut_[A-Za-z0-9_\-]{8,}"),
               re.compile(r"\bBearer\s+[A-Za-z0-9_\-\.]{8,}"),
               re.compile(r"\b[0-9a-f]{32,}\b"),  # bare hex blobs (account ids, keys)
+              re.compile(r"[\w.\-+]+@[\w\-]+\.[\w.]+"),  # any e-mail address (wrangler prints the account owner)
           ]
 
           def clean(text):
