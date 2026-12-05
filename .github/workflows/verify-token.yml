@@ -32,7 +32,8 @@ jobs:
       - name: Mask the credential before anything runs
         run: |
           echo "::add-mask::${{ secrets.CLOUDFLARE_API_TOKEN }}"
-          echo "Credential masked. It is never printed by this workflow."
+          echo "::add-mask::${{ vars.CLOUDFLARE_ACCOUNT_ID }}"
+          echo "Credential and account identifier masked. Neither is printed by this workflow."
 
       - name: Check out the verification script
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
