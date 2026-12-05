@@ -389,3 +389,12 @@ test('verify-token.yml masks the credential, sanitises the report and fails clos
     'both Mbote Workers must be named in the denied-access check');
   assert.ok(raw.includes('versions list'), 'wrangler authentication must be proven with a read-only call');
 });
+
+test('deployment stays inert until the owner enables it explicitly', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(/vars\.DEPLOY_ENABLED == 'true'/.test(raw),
+    'the deploy job must require vars.DEPLOY_ENABLED == true');
+  const jobDef = docs['deploy.yml'].jobs.deploy;
+  const cond = String(jobDef.if || '');
+  assert.ok(cond.includes('DEPLOY_ENABLED'), 'the job-level if must carry the kill switch, not a later step');
+});

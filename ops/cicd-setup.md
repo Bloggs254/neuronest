@@ -191,6 +191,30 @@ the App key.
 
 ---
 
+## Part G — turn deployment on, only after the token check passes
+
+The pipeline ships **inert**. `deploy.yml` carries a kill switch:
+
+    if: ${{ vars.DEPLOY_ENABLED == 'true' && ... }}
+
+An absent variable is false, so merging the pipeline arms nothing and a Deploy
+run is skipped, not queued. Deployments exist only after you take this step.
+
+1. Run **Actions → Verify token → Run workflow → Run workflow** and approve the
+   environment deployment when it pauses.
+2. Read the run summary. It must end **RESULT: PASS** — `neuronest` reachable,
+   both Mbote Workers denied, no zone access, wrangler authenticated.
+3. Only then: **Settings → Secrets and variables → Actions → Variables →
+   New repository variable**, name `DEPLOY_ENABLED`, value `true`.
+4. The next successful CI run on `main` arms a Deploy run that waits for your
+   approval.
+
+To take deployment offline again at any time, set `DEPLOY_ENABLED` to `false`
+(or delete it). Nothing else changes, and no release is in flight when a run is
+skipped.
+
+---
+
 ## What you should NOT do now
 
 - Do not add a merge queue (not available; see Part E).
