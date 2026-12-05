@@ -119,7 +119,7 @@ html{scroll-padding-top:96px}
   font-size:.75rem;line-height:1.4;color:#cfcddb;text-align:center}
 .frame-phone figcaption span::after{content:" · "}
 .frame-phone figcaption a{color:#ffb020}
-.shot-note{margin-top:46px;font-size:.85rem;color:#6c6a80}
+.shot-note{margin-top:46px;font-size:.92rem;color:#3f3d57;font-weight:500}
 
 /* Case study layout */
 .case-head{max-width:72ch}
@@ -136,8 +136,9 @@ html{scroll-padding-top:96px}
 .flow-num{font:700 .78rem/1 var(--font-head);color:#12102b;background:#ffb020;border-radius:8px;padding:7px 9px}
 .flow h4{font-family:var(--font-head);font-size:1rem;margin-bottom:6px}
 .flow p{font-size:.92rem;margin:0}
-.cap-grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
-.cap-card{border:1px solid var(--line);border-radius:14px;padding:18px;background:var(--white)}
+.cap-grid{display:flex;flex-wrap:wrap;gap:16px}
+.cap-card{flex:1 1 250px;min-width:0}
+.cap-card{border:1px solid var(--line);border-radius:14px;padding:18px;background:var(--white);display:flex;flex-direction:column}
 .cap-card h4{font-family:var(--font-head);font-size:1.02rem;margin-bottom:8px}
 .cap-card p{font-size:.94rem;margin:0}
 .case-cta{margin-top:54px;padding:34px 26px;border-radius:16px;background:var(--offwhite);border:1px solid var(--line);text-align:center}
@@ -154,18 +155,19 @@ html{scroll-padding-top:96px}
 
 @media(min-width:900px){.case-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:960px){
-  .showcase{display:block;padding:20px 20px 22px}
-  .frame-phone{width:clamp(170px,34vw,230px);margin:-58px 0 0 auto}
+  .showcase{display:block;padding:22px 20px 16px}
+  .frame-phone{width:clamp(170px,34vw,230px);margin:-62px auto 0}
   .work-flagship .frame-phone figcaption,.frame-phone figcaption{text-align:center}
   .shot-note{margin-top:18px}
   .header-actions .nav-contact{min-height:44px;padding:9px 13px;font-size:.92rem}
 }
 @media(max-width:520px){
   .showcase{padding:14px 14px 18px;border-radius:14px}
-  .frame-phone{width:clamp(140px,42vw,168px);margin-top:-64px;border-radius:22px;padding:6px}
+  .frame-phone{width:clamp(140px,42vw,168px);margin-top:-56px;border-radius:22px;padding:6px}
   .frame-phone figcaption span::after{content:""}
   .phone-screen{border-radius:16px}
-  .flow,.cap-grid{grid-template-columns:1fr}
+  .flow{grid-template-columns:1fr}
+  .cap-card{flex:1 1 100%}
   .case-cta{padding:24px 18px}
 }
 
