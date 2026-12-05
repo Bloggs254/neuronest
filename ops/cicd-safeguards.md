@@ -48,10 +48,14 @@ Five independent barriers, each of which has to fail for that to happen:
 3. **A run on `main` still needs you.** The `production` Environment has you as
    the sole required reviewer with administrator bypass **off**; a job that
    declares the environment pauses until you approve that specific run.
-4. **Merging such a change needs a code owner.** `.github/CODEOWNERS` assigns
-   `.github/workflows/**` and `scripts/post-release-verify.py` to you, and the
-   `main` ruleset requires code-owner review, so the change cannot reach `main`
-   without your explicit review of exactly that diff.
+4. **Merging such a change needs a code owner — once the ruleset is applied.**
+   `.github/CODEOWNERS` assigns `.github/workflows/**` and
+   `scripts/post-release-verify.py` to you. CODEOWNERS is inert on its own: it only
+   bites when a `main` ruleset requires code-owner review. Checked against the
+   live repository on 2026-12-05: `main` is currently **unprotected**
+   (`protected: false`, no required reviews, no required status checks), so this
+   barrier is designed but not yet switched on. Setup Part E creates the ruleset;
+   until it exists, barrier 4 does not exist either.
 5. **Even with the token, the blast radius is one Worker.** Per-Worker Editor on
    `neuronest` cannot create or delete Workers, cannot touch DNS or Zoho records,
    and cannot reach Mission Control, HeartDesk, OpenDuka or any other
