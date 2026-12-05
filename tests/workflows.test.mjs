@@ -408,7 +408,7 @@ test('CODEOWNERS protects the policy files and defaults to the owner', () => {
   for (const p of required) assert.ok(raw.includes(p), `CODEOWNERS missing ${p}`);
   const lines = raw.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
   assert.ok(lines[lines.length - 1].startsWith('*'), 'the last rule must be the catch-all');
-  assert.match(lines[lines.length - 1], /@Bloggs254$/, 'catch-all must name the owner');
+  assert.match(lines[lines.length - 1].trim(), /@Bloggs254$/, 'catch-all must name the owner');
 });
 
 test('Phase 2 preview cannot run even when dispatched', () => {
