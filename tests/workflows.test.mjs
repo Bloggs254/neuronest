@@ -1,0 +1,457 @@
+// Static policy tests for the Phase 1 CI/CD workflow files.
+//
+// These are assertions over the workflow YAML and CODEOWNERS so that the
+// deployment policy (least privilege, approval gate, pinned actions, preview
+// isolation, no merge queue) cannot silently regress. They deliberately make no
+// network calls and need no dependencies.
+//
+// The existing pages.yml (GitHub Pages fallback) is out of scope here and is
+// still covered by tests/security.test.mjs.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const workflowsDir = resolve(root, '.github', 'workflows');
+
+const WORKFLOW_FILES = ['ci.yml', 'deploy.yml', 'rollback.yml', 'preview.yml', 'verify-token.yml'];
+
+// ---------------------------------------------------------------------------
+// Minimal indentation-based YAML subset parser.
+//
+// Handles the YAML these workflow files use: nested maps, block lists, inline
+// lists ([a, b]), quoted scalars, booleans, and literal block scalars (key: |).
+// It is a structural validator, not a full YAML 1.2 parser — but it is enough to
+// reject the mistakes that matter: tabs, malformed indentation, and bad entries.
+// ---------------------------------------------------------------------------
+function yamlParse(text) {
+  const rawLines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const tokens = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    let line = rawLines[i];
+    if (line.includes('\t')) throw new Error(`tab character in YAML at line ${i + 1}`);
+    // strip a '#' comment when it starts the line or follows whitespace
+    let cut = -1;
+    for (let j = 0; j < line.length; j++) {
+      if (line[j] === '#' && (j === 0 || line[j - 1] === ' ')) { cut = j; break; }
+    }
+    if (cut >= 0) line = line.slice(0, cut);
+    line = line.replace(/ +$/, '');
+    if (line.trim() === '') continue;
+    let indent = 0;
+    while (indent < line.length && line[indent] === ' ') indent++;
+    tokens.push({ indent, text: line.slice(indent), raw: line, lineNo: i + 1 });
+  }
+
+  let pos = 0;
+
+  function parseScalar(s) {
+    s = s.trim();
+    if (s === '') return null;
+    if (s[0] === '[' && s[s.length - 1] === ']') {
+      const inner = s.slice(1, -1).trim();
+      if (inner === '') return [];
+      return inner.split(',').map((x) => parseScalar(x));
+    }
+    if ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'")) {
+      return s.slice(1, -1);
+    }
+    if (s === 'true' || s === 'false') return s === 'true';
+    if (s === 'null' || s === '~') return null;
+    if (/^-?\d+$/.test(s)) return parseInt(s, 10);
+    return s;
+  }
+
+  function readBlockScalar(keyIndent) {
+    const out = [];
+    let base = null;
+    while (pos < tokens.length) {
+      const t = tokens[pos];
+      if (t.indent <= keyIndent) break;
+      if (base === null) base = t.indent;
+      out.push(t.raw.slice(Math.min(base, t.raw.length)));
+      pos++;
+    }
+    while (out.length && out[out.length - 1].trim() === '') out.pop();
+    return out.join('\n');
+  }
+
+  function setEntry(map, key, val, keyIndent) {
+    if (val === '') {
+      const next = tokens[pos];
+      map[key] = next && next.indent > keyIndent ? parseBlock() : null;
+    } else if (val === '|' || val === '|-' || val === '>' || val === '>') {
+      map[key] = readBlockScalar(keyIndent);
+    } else {
+      map[key] = parseScalar(val);
+    }
+  }
+
+  function readMap(indent) {
+    const map = {};
+    while (pos < tokens.length) {
+      const t = tokens[pos];
+      if (t.indent < indent) break;
+      if (t.indent !== indent) throw new Error(`bad indent at line ${t.lineNo}`);
+      if (t.text === '-' || t.text.startsWith('- ')) break;
+      const m = t.text.match(/^([^:]+):(.*)$/);
+      if (!m) throw new Error(`bad map entry at line ${t.lineNo}: "${t.text}"`);
+      pos++;
+      setEntry(map, m[1].trim(), m[2].trim(), indent);
+    }
+    return map;
+  }
+
+  function readList(indent) {
+    const arr = [];
+    while (pos < tokens.length) {
+      const t = tokens[pos];
+      if (t.indent < indent) break;
+      if (t.indent !== indent) throw new Error(`bad indent at line ${t.lineNo}`);
+      if (!(t.text === '-' || t.text.startsWith('- '))) break;
+      pos++;
+      const rest = t.text === '-' ? '' : t.text.slice(2);
+      if (rest === '') {
+        const next = tokens[pos];
+        arr.push(next && next.indent > indent ? parseBlock() : null);
+      } else if (/^[^\s:]+:/.test(rest)) {
+        // inline map item: "- key: value", continuation keys at indent + 2
+        const item = {};
+        const entryIndent = indent + 2;
+        const m = rest.match(/^([^:]+):(.*)$/);
+        setEntry(item, m[1].trim(), m[2].trim(), entryIndent);
+        while (pos < tokens.length) {
+          const t2 = tokens[pos];
+          if (t2.indent < entryIndent) break;
+          if (t2.indent !== entryIndent) throw new Error(`bad indent at line ${t2.lineNo}`);
+          if (t2.text === '-' || t2.text.startsWith('- ')) break;
+          const m2 = t2.text.match(/^([^:]+):(.*)$/);
+          if (!m2) throw new Error(`bad map entry at line ${t2.lineNo}`);
+          pos++;
+          setEntry(item, m2[1].trim(), m2[2].trim(), entryIndent);
+        }
+        arr.push(item);
+      } else {
+        arr.push(parseScalar(rest));
+      }
+    }
+    return arr;
+  }
+
+  function parseBlock() {
+    const t = tokens[pos];
+    if (!t) return null;
+    const ind = t.indent;
+    if (t.text === '-' || t.text.startsWith('- ')) return readList(ind);
+    return readMap(ind);
+  }
+
+  return parseBlock();
+}
+
+function loadWorkflow(name) {
+  return { name, raw: readFileSync(resolve(workflowsDir, name), 'utf8') };
+}
+
+const workflows = WORKFLOW_FILES.map(loadWorkflow);
+const docs = {};
+for (const wf of workflows) {
+  try {
+    docs[wf.name] = yamlParse(wf.raw);
+  } catch (err) {
+    docs[wf.name] = null;
+    docs[wf.name + ':error'] = err;
+  }
+}
+
+const job = (name, jobName) => (docs[name] && docs[name].jobs ? docs[name].jobs[jobName] : null);
+
+test('every workflow parses as YAML', () => {
+  for (const wf of workflows) {
+    assert.ok(docs[wf.name] !== null, `${wf.name}: ${docs[wf.name + ':error'] || 'invalid YAML'}`);
+    assert.equal(typeof docs[wf.name], 'object');
+  }
+});
+
+test('every workflow has an explicit, least-privilege permissions block', () => {
+  const forbiddenWrite = new Set([
+    'contents', 'id-token', 'pages', 'deployments', 'environments',
+    'checks', 'issues', 'pull-requests', 'packages', 'security-events',
+    'statuses', 'secrets', 'repository-projects', 'discussions', 'attestations',
+  ]);
+  for (const wf of workflows) {
+    const doc = docs[wf.name];
+    assert.ok(doc.permissions, `${wf.name}: missing top-level permissions`);
+    assert.ok(Object.keys(doc.permissions).length > 0, `${wf.name}: empty permissions`);
+    for (const [scope, level] of Object.entries(doc.permissions)) {
+      assert.notEqual(level, 'write', `${wf.name}: top-level ${scope}: write`);
+    }
+    for (const [jobName, j] of Object.entries(doc.jobs || {})) {
+      for (const [scope, level] of Object.entries(j.permissions || {})) {
+        assert.ok(!forbiddenWrite.has(scope) || level !== 'write',
+          `${wf.name}/${jobName}: forbidden ${scope}: write`);
+        if (level === 'write') {
+          const allowed = scope === 'actions' && wf.name === 'deploy.yml' && jobName === 'rollback';
+          assert.ok(allowed, `${wf.name}/${jobName}: ${scope}: write not allowed`);
+        }
+      }
+    }
+  }
+});
+
+test('deploy.yml declares environment: production', () => {
+  const env = job('deploy.yml', 'deploy').environment;
+  assert.ok(env, 'deploy job missing environment');
+  assert.equal(typeof env === 'string' ? env : env.name, 'production');
+});
+
+test('deploy job serialises production deploys and never cancels them', () => {
+  const c = job('deploy.yml', 'deploy').concurrency;
+  assert.ok(c, 'deploy job missing concurrency');
+  assert.equal(c.group, 'production-deploy');
+  assert.equal(c['cancel-in-progress'], false);
+});
+
+test('no hardcoded secrets or unapproved secret references', () => {
+  const approved = new Set(['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_PREVIEW_API_TOKEN', 'GITHUB_TOKEN']);
+  const secretPatterns = [
+    /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+    /\bgh[pousr]_[A-Za-z0-9]{30,}\b/,
+    /\bgithub_pat_[A-Za-z0-9_]{70,}\b/,
+    /\bsk-(?:proj-)?[A-Za-z0-9_-]{40,}\b/,
+    /\bAKIA[0-9A-Z]{16}\b/,
+    /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
+  ];
+  for (const wf of workflows) {
+    for (const pat of secretPatterns) {
+      assert.ok(!pat.test(wf.raw), `${wf.name}: hardcoded credential matched ${pat}`);
+    }
+    for (const m of wf.raw.matchAll(/secrets\.([A-Za-z0-9_]+)/g)) {
+      assert.ok(approved.has(m[1]), `${wf.name}: unapproved secret reference secrets.${m[1]}`);
+    }
+    assert.ok(!/CLOUDFLARE_API_TOKEN\s*[:=]\s*["']?[A-Za-z0-9_-]{10,}/.test(wf.raw),
+      `${wf.name}: literal CLOUDFLARE_API_TOKEN value present`);
+  }
+});
+
+test('wrangler action is pinned to a full 40-character SHA', () => {
+  const refs = [];
+  for (const wf of workflows) {
+    for (const m of wf.raw.matchAll(/cloudflare\/wrangler-action@([^\s#]+)/g)) refs.push(m[1]);
+  }
+  assert.ok(refs.length > 0, 'no wrangler-action reference found');
+  for (const ref of refs) assert.match(ref, /^[0-9a-f]{40}$/, `wrangler-action not pinned to full SHA: ${ref}`);
+});
+
+test('all third-party actions are pinned to full 40-character SHAs', () => {
+  for (const wf of workflows) {
+    for (const m of wf.raw.matchAll(/uses:\s*([^\s#]+)/g)) {
+      const ref = m[1];
+      assert.match(ref, /^[^@]+@[0-9a-f]{40}$/, `${wf.name}: unpinned action ${ref}`);
+    }
+  }
+});
+
+test('preview workflow never references the production worker name or domain', () => {
+  const preview = loadWorkflow('preview.yml');
+  assert.ok(!/neuronest(?!-preview)/.test(preview.raw), 'preview.yml references the production worker name');
+  assert.ok(!/neuronest\.co\.ke/.test(preview.raw), 'preview.yml references the production domain');
+});
+
+test('CODEOWNERS covers the workflow directory and the verifier', () => {
+  const p = resolve(root, '.github', 'CODEOWNERS');
+  assert.ok(existsSync(p), 'CODEOWNERS missing');
+  const raw = readFileSync(p, 'utf8');
+  assert.match(raw, /\.github\/workflows\/\*\*/);
+  assert.match(raw, /scripts\/post-release-verify\.py/);
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    assert.match(trimmed, /\s+@[\w-]+\s*$/, `CODEOWNERS line missing owner: ${trimmed}`);
+  }
+});
+
+test('no merge queue or merge_group trigger anywhere', () => {
+  for (const wf of workflows) {
+    assert.ok(!/merge_group/.test(wf.raw), `${wf.name}: merge_group trigger present`);
+    assert.ok(!/merge[-_ ]queue/i.test(wf.raw), `${wf.name}: merge queue reference present`);
+  }
+});
+
+test('deploy is gated on CI success (workflow_run), never on push', () => {
+  const on = docs['deploy.yml'].on;
+  assert.ok(on.workflow_run, 'deploy.yml missing workflow_run trigger');
+  assert.ok(!on.push, 'deploy.yml must not deploy on push');
+});
+
+test('ci.yml has no deploy capability', () => {
+  const ci = loadWorkflow('ci.yml');
+  assert.ok(!/wrangler/i.test(ci.raw), 'ci.yml must not run wrangler');
+  assert.ok(!/CLOUDFLARE_API_TOKEN/.test(ci.raw), 'ci.yml must not reference the deploy token');
+});
+
+// --- Phase 1 owner safeguard: one approval covers deploy, verify and rollback ---
+
+test('deploy.yml is a single environment-gated job so the credential lives in one approved job', () => {
+  const doc = docs['deploy.yml'];
+  const names = Object.keys(doc.jobs);
+  assert.equal(names.length, 1, `expected one job, found ${names.join(', ')}`);
+  const only = doc.jobs[names[0]];
+  assert.equal(typeof only.environment === 'string' ? only.environment : only.environment.name, 'production');
+  assert.ok(only.environment.url, 'environment must expose the production url');
+});
+
+test('the production credential is never referenced outside an environment-gated job', () => {
+  for (const file of ['deploy.yml', 'rollback.yml', 'ci.yml', 'preview.yml']) {
+    const doc = docs[file];
+    const raw = readFileSync(resolve(workflowsDir, file), 'utf8');
+    if (!raw.includes('secrets.CLOUDFLARE_API_TOKEN')) continue;
+    for (const [name, j] of Object.entries(doc.jobs)) {
+      const body = JSON.stringify(j);
+      if (!body.includes('CLOUDFLARE_API_TOKEN')) continue;
+      const env = j.environment;
+      const envName = typeof env === 'string' ? env : env && env.name;
+      assert.equal(envName, 'production', `${file}:${name} reads the production token without environment: production`);
+    }
+  }
+});
+
+test('deploy.yml cannot be pointed at an arbitrary commit', () => {
+  const doc = docs['deploy.yml'];
+  assert.ok(!doc.on.workflow_dispatch, 'deploy must not accept a manual sha: approval must map to the run commit');
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes('github.event.workflow_run.head_sha'), 'deploy must key off the run commit');
+  assert.ok(/main has moved/.test(raw), 'a stale-SHA guard must refuse a commit that is no longer main');
+});
+
+test('a failed verification rolls back and proves recovery in the same approved job', () => {
+  const doc = docs['deploy.yml'];
+  const jobDef = Object.values(doc.jobs)[0];
+  const steps = jobDef.steps.map((s) => `${s.name || ''} ${s.uses || ''} ${s.run || ''}`);
+  const blob = steps.join('\n');
+  assert.ok(/rollback/.test(blob), 'no rollback step in the deploy job');
+  assert.ok(/rollback \$?\{?\{?\s*steps\.previous\.outputs\.previous_good/.test(blob) || blob.includes('previous_good'), 'rollback must target the recorded last-known-good version');
+  const recovery = jobDef.steps.find((s) => /recovery/i.test(s.name || ''));
+  assert.ok(recovery, 'no recovery verification step after rollback');
+  assert.ok(/post-release-verify/.test(recovery.run || ''), 'recovery must be proven by the verifier, not assumed');
+  const verify = jobDef.steps.find((s) => /^verify production$/i.test((s.name || '').trim()));
+  assert.ok(verify && verify['continue-on-error'] === true, 'verification must not abort the job before rollback runs');
+});
+
+test('manual rollback uses the same environment gate and records who ran it', () => {
+  const doc = docs['rollback.yml'];
+  for (const [name, j] of Object.entries(doc.jobs)) {
+    const env = j.environment;
+    const envName = typeof env === 'string' ? env : env && env.name;
+    assert.equal(envName, 'production', `rollback.yml:${name} must declare environment: production`);
+  }
+  const raw = readFileSync(resolve(workflowsDir, 'rollback.yml'), 'utf8');
+  assert.ok(raw.includes('--yes'), 'rollback must not wait on an interactive prompt');
+  assert.ok(raw.includes('inputs.reason'), 'rollback reason must be captured for the audit trail');
+});
+
+test('a rollback target exists before the first automated release', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes('ops/last-known-good.json'), 'deploy must fall back to the seeded pointer');
+  const seedPath = resolve(root, 'ops', 'last-known-good.json');
+  assert.ok(existsSync(seedPath), 'ops/last-known-good.json is missing');
+  const seed = JSON.parse(readFileSync(seedPath, 'utf8'));
+  assert.match(seed.version_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+  assert.ok(seed.commit, 'the seeded target must name the commit it served');
+});
+
+// --- read-only credential verification (owner-requested) ---
+
+test('verify-token.yml is manual, environment-gated and read-only', () => {
+  const doc = docs['verify-token.yml'];
+  assert.ok(doc, 'verify-token.yml missing');
+  assert.deepEqual(Object.keys(doc.on), ['workflow_dispatch'], 'verification must be manually triggered only');
+  const raw = readFileSync(resolve(workflowsDir, 'verify-token.yml'), 'utf8');
+  assert.ok(!/wrangler(@[\d.]+)?\s+deploy/.test(raw), 'verify-token must never deploy');
+  assert.ok(!/wrangler(@[\d.]+)?\s+rollback/.test(raw), 'verify-token must never roll back');
+  assert.ok(!/--method\s+(POST|PUT|PATCH|DELETE)/i.test(raw), 'verify-token must not make write requests');
+  for (const [name, j] of Object.entries(doc.jobs)) {
+    const env = j.environment;
+    const envName = typeof env === 'string' ? env : env && env.name;
+    assert.equal(envName, 'production', `verify-token.yml:${name} must be environment-gated`);
+  }
+});
+
+test('verify-token.yml masks the credential, sanitises the report and fails closed', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'verify-token.yml'), 'utf8');
+  assert.ok(raw.includes('add-mask'), 'the credential must be masked before anything runs');
+  assert.ok(raw.includes('REDACTED'), 'the report must redact credential-shaped strings');
+  assert.ok(/Fail closed/.test(raw), 'a failed check must fail the run');
+  assert.ok(raw.includes('mbote-supply-system') && raw.includes('mbote-supply-demo'),
+    'both Mbote Workers must be named in the denied-access check');
+  assert.ok(raw.includes('versions list'), 'wrangler authentication must be proven with a read-only call');
+});
+
+test('deployment stays inert until the owner enables it explicitly', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(/vars\.DEPLOY_ENABLED == 'true'/.test(raw),
+    'the deploy job must require vars.DEPLOY_ENABLED == true');
+  const jobDef = docs['deploy.yml'].jobs.deploy;
+  const cond = String(jobDef.if || '');
+  assert.ok(cond.includes('DEPLOY_ENABLED'), 'the job-level if must carry the kill switch, not a later step');
+});
+
+// --- owner review corrections (round 2) ---
+
+test('CODEOWNERS protects the policy files and defaults to the owner', () => {
+  const raw = readFileSync(resolve(root, '.github', 'CODEOWNERS'), 'utf8');
+  const required = ['/.github/workflows/**', '/.github/CODEOWNERS', '/scripts/post-release-verify.py',
+    '/wrangler.jsonc', '/wrangler.preview.jsonc', '/ops/', '/package.json'];
+  for (const p of required) assert.ok(raw.includes(p), `CODEOWNERS missing ${p}`);
+  const lines = raw.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
+  assert.ok(lines[lines.length - 1].startsWith('*'), 'the last rule must be the catch-all');
+  assert.match(lines[lines.length - 1].trim(), /@Bloggs254$/, 'catch-all must name the owner');
+});
+
+test('Phase 2 preview cannot run even when dispatched', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'preview.yml'), 'utf8');
+  assert.ok(/vars\.PREVIEW_ENABLED == 'true'/.test(raw), 'preview job must be gated on PREVIEW_ENABLED');
+});
+
+test('the deployed artifact must come from the CI run that armed the deploy', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes('actions/runs/$CI_RUN/artifacts'), 'artifact lookup must be scoped to the triggering run');
+  assert.ok(raw.includes('FOUND_RUN') && raw.includes('FOUND_SHA'), 'artifact provenance must be asserted');
+  assert.ok(!raw.includes('actions/artifacts?name=dist-'), 'must not search artifacts repo-wide by name');
+});
+
+test('the audit ledger cannot silently reset', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(!/gh run download "\$HIST_RUN"[^\n]*\|\| true/.test(raw), 'history download must not be swallowed');
+  assert.ok(raw.includes('silently restart the audit trail'), 'a missing previous ledger must fail loudly');
+});
+
+test('approval evidence is recorded, not asserted', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes('/approvals'), 'must read the environment approvals API');
+  assert.ok(raw.includes('approved_by'), 'ledger must carry the approver');
+  assert.ok(!raw.includes('owner-approved'), 'must not hardcode an approval claim');
+});
+
+test('last-known-good only moves to a verified version', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes('rollback verified'), 'rollback path must require verified recovery');
+  assert.ok(raw.includes('left unchanged'), 'unverified outcomes must leave the pointer alone');
+});
+
+test('credential verification never streams raw output to the log', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'verify-token.yml'), 'utf8');
+  assert.ok(!/\|\s*tee\b/.test(raw), 'no tee: raw scope output must not reach the log before sanitising');
+  assert.ok(raw.includes('scope-raw.txt') && raw.includes('wrangler-raw.txt'), 'raw capture must go to files');
+});
+
+test('the scope script fails closed on unproven checks', () => {
+  const raw = readFileSync(resolve(root, 'ops', 'verify-token-scope.sh'), 'utf8');
+  assert.ok(/404\)[\s\S]{0,120}FAIL/.test(raw), 'an unknown Mbote worker must FAIL, not warn');
+  assert.ok(raw.includes('account script listing'), 'must prove the account cannot be enumerated');
+  assert.ok(raw.includes('account token management denied'), 'must prove token management is denied');
+  assert.ok(raw.includes('unproven is not proven'), 'warnings must fail the run');
+});

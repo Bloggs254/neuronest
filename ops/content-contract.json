@@ -1,0 +1,28 @@
+{
+  "_comment": "The published-content contract, asserted after every deploy. It replaces the hardcoded assertions of one past release with a declarative list that changes only when the owner approves a content change.",
+  "required_strings": [
+    "Selected Projects &amp; Innovations",
+    "hello@neuronest.co.ke",
+    "Mbote Supply System",
+    "OpenDuka",
+    "An independent Kenyan technology studio building for African business."
+  ],
+  "forbidden_strings": [
+    "PREVIEW ONLY",
+    "wa.me",
+    "Book a 20-minute demo",
+    "controlled pilot",
+    "class=\"inquiry-form\"",
+    "Enquiries are not open yet"
+  ],
+  "work_cards": ["Mbote Supply System", "OpenDuka", "A clearer shopfront"],
+  "assets": [
+    { "path": "/assets/projects/mbote-desktop-overview.png", "min_bytes": 80000, "content_type": "image/png" },
+    { "path": "/assets/projects/mbote-mobile-overview.png", "min_bytes": 30000, "content_type": "image/png" },
+    { "path": "/assets/projects/openduka-preview.webp", "min_bytes": 15000, "content_type": "image/webp" }
+  ],
+  "dns": {
+    "mx_contains": ["mx.zoho.com", "mx2.zoho.com", "mx3.zoho.com"],
+    "txt_contains": ["v=spf1 include:zohomail.com", "zoho-verification="]
+  }
+}

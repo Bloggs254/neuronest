@@ -1,0 +1,153 @@
+# Verify token — a read-only, owner-approved check of the deployment credential.
+#
+# Purpose: prove, inside the protected environment, that the Cloudflare token can
+# deploy `neuronest` and nothing else — before any release ever uses it.
+#
+# It cannot deploy, roll back, change DNS or modify a Worker: every call is a GET,
+# and the only wrangler commands are read-only ones. It is manually triggered and
+# declares `environment: production`, so nothing runs until the owner approves the
+# run and the secret is exposed only to this approved job.
+
+name: Verify token
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NEURONEST_WORKER: neuronest
+  MBOTE_WORKERS: mbote-supply-system mbote-supply-demo
+
+jobs:
+  verify:
+    name: Read-only credential scope check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://neuronest.co.ke
+    steps:
+      - name: Mask the credential before anything runs
+        run: |
+          echo "::add-mask::${{ secrets.CLOUDFLARE_API_TOKEN }}"
+          echo "Credential masked. It is never printed by this workflow."
+
+      - name: Check out the verification script
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Scope check (read-only API calls)
+        id: scope
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # Raw output goes to a file only. It is never streamed to the log, so a
+          # credential cannot reach the run log before the report is sanitised.
+          sh ops/verify-token-scope.sh > "$RUNNER_TEMP/scope-raw.txt" 2>&1
+
+      - name: Wrangler authentication (read-only, no deploy)
+        id: wrangler
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          set -o pipefail
+          # Captured to a file only, never streamed: the sanitiser runs before anything prints.
+          {
+            echo "--- wrangler whoami ---"
+            npx --yes wrangler@4.171.0 whoami 2>&1 || echo "whoami unavailable for this token type (informational)"
+            echo
+            echo "--- wrangler versions list (proves authenticated access to the Worker) ---"
+            npx --yes wrangler@4.171.0 versions list 2>&1
+          } > "$RUNNER_TEMP/wrangler-raw.txt" 2>&1
+
+      - name: Build the sanitised report
+        id: report
+        if: ${{ always() }}
+        env:
+          SCOPE_RESULT: ${{ steps.scope.outcome }}
+          WRANGLER_RESULT: ${{ steps.wrangler.outcome }}
+          SCOPE_FILE: ${{ runner.temp }}/scope-raw.txt
+          WRANGLER_FILE: ${{ runner.temp }}/wrangler-raw.txt
+        run: |
+          set -uo pipefail
+          python3 - <<'PY' > "$RUNNER_TEMP/report.md"
+          import os, re, sys, datetime
+
+          TOKEN_PATTERNS = [
+              re.compile(r"\bcfat_[A-Za-z0-9_\-]{8,}"),
+              re.compile(r"\bcfut_[A-Za-z0-9_\-]{8,}"),
+              re.compile(r"\bBearer\s+[A-Za-z0-9_\-\.]{8,}"),
+              re.compile(r"\b[0-9a-f]{32,}\b"),  # bare hex blobs (account ids, keys)
+          ]
+
+          def clean(text):
+              for pat in TOKEN_PATTERNS:
+                  text = pat.sub("[REDACTED]", text)
+              return text
+
+          def tail(path, limit=60):
+              try:
+                  lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+              except FileNotFoundError:
+                  return ["(no output)"]
+              return lines[-limit:]
+
+          scope = tail(os.environ["SCOPE_FILE"])
+          wrg = tail(os.environ["WRANGLER_FILE"])
+          scope_ok = os.environ.get("SCOPE_RESULT") == "success"
+          wrg_ok = os.environ.get("WRANGLER_RESULT") == "success"
+
+          print("# Credential verification — sanitised")
+          print()
+          print(f"Run at: {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC")
+          print()
+          print("| Check | Result |")
+          print("|---|---|")
+          print(f"| Worker access is scoped (script) | {'PASS' if scope_ok else 'FAIL'} |")
+          print(f"| Wrangler authenticates without deploying | {'PASS' if wrg_ok else 'FAIL'} |")
+          print()
+          print("## Scope check output")
+          print("```")
+          for line in scope:
+              print(clean(line))
+          print("```")
+          print("## Wrangler output")
+          print("```")
+          for line in wrg:
+              print(clean(line))
+          print("```")
+          print()
+          print("Read-only run: no deploy, no rollback, no DNS change, no Worker modification.")
+          if not (scope_ok and wrg_ok):
+              print()
+              print("**RESULT: FAIL.** Do not wire this credential into CI.")
+          else:
+              print()
+              print("**RESULT: PASS.** The credential reaches neuronest and nothing else.")
+          PY
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "---"
+          cat "$RUNNER_TEMP/report.md"
+
+      - name: Upload the sanitised report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: token-verification-${{ github.run_id }}
+          path: ${{ runner.temp }}/report.md
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Fail closed
+        if: ${{ steps.scope.outcome != 'success' || steps.wrangler.outcome != 'success' }}
+        run: |
+          echo "::error::Credential verification did not pass. Scope: ${{ steps.scope.outcome }}. Wrangler: ${{ steps.wrangler.outcome }}. Nothing was deployed. Do not use this credential in CI until the failure is understood."
+          exit 1
