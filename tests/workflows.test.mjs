@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const workflowsDir = resolve(root, '.github', 'workflows');
 
-const WORKFLOW_FILES = ['ci.yml', 'deploy.yml', 'rollback.yml', 'preview.yml', 'verify-token.yml'];
+const WORKFLOW_FILES = ['ci.yml', 'deploy.yml', 'rollback.yml', 'preview.yml', 'verify-token.yml', 'staging-check.yml'];
 
 // ---------------------------------------------------------------------------
 // Minimal indentation-based YAML subset parser.
@@ -508,12 +508,13 @@ test('the dist artifact is extracted beside the tree and swapped in', () => {
   assert.ok(raw.includes('no index.html'), 'assert the artifact actually contains the site');
 });
 
-test('the deployed version id comes from the API, not from action outputs that do not exist', () => {
+test('version data comes from the supported CLI and a tested parser, not inline jq', () => {
   const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
-  assert.ok(!raw.includes('outputs.deployment-id'), 'wrangler-action has no deployment-id output');
-  assert.ok(!raw.includes('outputs.command-stdout'), 'the output is called command-output');
-  assert.ok(raw.includes('/workers/scripts/$NEURONEST_WORKER/versions'), 'read versions from the API');
-  assert.ok(raw.includes('created no new Worker version'), 'a deploy that leaves the old version must fail');
+  assert.ok(/wrangler@4\.171\.0 versions list --name "\$NEURONEST_WORKER" --json/.test(raw), 'must use the documented --json path');
+  assert.ok(!/workers\/scripts\/\$NEURONEST_WORKER\/versions/.test(raw), 'must not hand-parse the scripts endpoint');
+  assert.ok(!/\.result \/\/ \[\]\)\[\]\.id/.test(raw), 'no inline jq over the versions payload');
+  assert.ok(raw.includes('ops/deploy_versions.py ids'), 'id extraction is delegated to the tested parser');
+  assert.ok(raw.includes('ops/deploy_versions.py pick'), 'identification is delegated to the tested parser');
 });
 
 test('verification retries before it fails, without weakening the checks', () => {
@@ -530,42 +531,50 @@ test('the ledger distinguishes "verification never ran" from "verification faile
 
 test('the deployed version is tied to this run, not merely the newest one', () => {
   const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const mod = readFileSync(resolve(root, 'ops', 'deploy_versions.py'), 'utf8');
   assert.ok(/command: deploy --tag/.test(raw), 'the deploy must tag the version with the commit');
   assert.ok(raw.includes('versions-before.txt'), 'snapshot versions before deploying');
-  assert.ok(!raw.includes('sort_by(.created_on) | last'), 'newest by creation time is not proof of ownership');
-  assert.ok(raw.includes('workers/tag'), 'identify by the tag wrangler was given');
-  assert.ok(raw.includes('refusing to guess which one is ours'), 'multiple new versions must fail closed');
-  assert.ok(raw.includes('created no new Worker version'), 'a no-op deploy must fail');
+  assert.ok(raw.includes('--sha "$SHA"'), 'identification must key on the commit');
+  assert.ok(mod.includes('ambiguous'), 'duplicate candidates must be refused');
+  assert.ok(!raw.includes('sort_by(.created_on) | last'), 'recency alone is never proof of ownership');
 });
 
-test('the version-identification block behaves correctly in every case (extracted shell)', async () => {
-  const { spawnSync } = await import('node:child_process');
-  const script = resolve(root, 'ops', 'tests', 'deploy_capture_scenarios.py');
-  let r = spawnSync('python3', [script], { encoding: 'utf8', timeout: 120000 });
-  if (r.error && r.error.code === 'ENOENT') r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
-  const out = `${r.stdout || ''}${r.stderr || ''}`;
-  assert.equal(r.status, 0, `capture scenarios failed: ${out.slice(-600)}`);
-  assert.match(out, /6\/6 capture scenarios passed/);
-});
 
 test('review round 2: API failures, rollback scope and propagation tolerance', () => {
   const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
-  assert.ok(/curl -sS --fail/.test(raw), 'version API calls must fail on HTTP errors, not read as an empty list');
-  assert.ok(raw.includes("(.success == true)"), 'the API payload must be asserted successful');
-  assert.ok(/steps\.version\.outcome == 'failure'/.test(raw), 'a capture failure after a successful deploy must still roll back');
-  assert.ok(/for attempt in 1 2 3/.test(raw.split('Verify recovery after rollback')[1] || ''), 'recovery verification must also retry');
+  assert.ok(/for attempt in 1 2 3/.test(raw), 'verification retries');
+  assert.ok(/for attempt in 1 2 3/.test(raw.split('Verify recovery after rollback')[1] || ''), 'recovery retries too');
+  assert.ok(/steps\.version\.outcome == 'failure'/.test(raw), 'a capture failure must still roll back');
   assert.ok(!/--message "release /.test(raw), 'space-free wrangler messages only');
-  assert.equal((raw.match(/sort_by\(\.created_at\)/g) || []).length >= 2, true, 'repo-level artifact lookups must sort by created_at');
-  assert.ok(raw.includes('version_confirmed'), 'the ledger must state whether the version was confirmed');
+  assert.equal((raw.match(/sort_by\(\.created_at\)/g) || []).length >= 2, true, 'artifact lookups sort by created_at');
+  assert.ok(raw.includes('version_confirmed'), 'ledger records whether the version was confirmed');
 });
 
 test('an uncertain deploy outcome is treated as production possibly changed', () => {
   const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
-  assert.ok(/id: outcome/.test(raw), 'a step must assess the outcome after a failed deploy');
-  assert.ok(raw.includes('after a failed deploy step'), 'it must look for versions created by the failed command');
-  assert.ok(raw.includes('assuming production may have changed'), 'an unreadable version list must assume the worst');
-  assert.ok(/steps\.outcome\.outputs\.uncertain == 'yes'/.test(raw), 'the rollback must fire on an uncertain outcome');
-  assert.ok(raw.includes('deployment_uncertain'), 'the ledger must record the uncertainty');
-  const rollbackIf = raw.split('id: rollback')[1].split('uses:')[0];
-  assert.ok(rollbackIf.includes('always()'), 'the rollback must be reachable after a failed deploy step');
+  assert.ok(/id: outcome/.test(raw), 'a step assesses the outcome after a failed step');
+  assert.ok(raw.includes('may have changed'), 'an unreadable version list must assume the worst');
+  assert.ok(/steps\.outcome\.outputs\.uncertain == 'yes'/.test(raw), 'rollback fires on an uncertain outcome');
+  assert.ok(raw.includes('deployment_uncertain'), 'the ledger records the uncertainty');
+  assert.ok(!/deployment_uncertain": os\.environ\.get\("UNCERTAIN", "unknown"\)/.test(raw), 'an empty value must not be written');
+});
+
+test('the version parser is exercised against real response shapes', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const script = resolve(root, 'ops', 'tests', 'deploy_versions_scenarios.py');
+  let r = spawnSync('python3', [script], { encoding: 'utf8', timeout: 120000 });
+  if (r.error && r.error.code === 'ENOENT') r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
+  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  assert.equal(r.status, 0, `parser scenarios failed: ${out.slice(-600)}`);
+  assert.match(out, /9\/9 version-identification cases passed/);
+});
+
+test('staging is isolated, read-only and separately activated', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'staging-check.yml'), 'utf8');
+  assert.ok(raw.includes("vars.STAGING_ENABLED == 'true'"), 'staging has its own activation gate');
+  assert.ok(raw.includes('name: staging'), 'staging uses its own environment');
+  assert.ok(raw.includes('neuronest-staging'), 'staging targets the staging Worker');
+  const deployLines = raw.split(String.fromCharCode(10)).filter((l) => l.includes('wrangler') && l.includes(' deploy'));
+  assert.equal(deployLines.length, 0, 'the staging check must not deploy');
+  assert.ok(raw.includes('deploy_versions.py check'), 'it must prove the real read path parses');
 });

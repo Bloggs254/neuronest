@@ -141,14 +141,16 @@ jobs:
       - name: Snapshot Worker versions before deploying
         id: before
         env:
-          CF_API: https://api.cloudflare.com/client/v4
-          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          BEFORE_JSON="$(curl -sS --fail -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$CF_API/accounts/$ACCOUNT/workers/scripts/$NEURONEST_WORKER/versions?per_page=50")"
-          printf '%s' "$BEFORE_JSON" | jq -e '(.success == true)' >/dev/null             || { echo "::error::Could not read Worker versions before the deploy; refusing to deploy blind."; exit 1; }
-          printf '%s' "$BEFORE_JSON" | jq -r '(.result // [])[].id' | sort > "$RUNNER_TEMP/versions-before.txt"
+          # Supported CLI path: `wrangler versions list --json` returns an array of
+          # version objects including annotations, which the raw scripts endpoint does
+          # not. The shape is validated by ops/deploy_versions.py, so an API change is a
+          # readable error rather than a jq stack trace.
+          npx --yes wrangler@4.171.0 versions list --name "$NEURONEST_WORKER" --json > "$RUNNER_TEMP/versions-before.json"
+          python3 ops/deploy_versions.py ids "$RUNNER_TEMP/versions-before.json" | sort > "$RUNNER_TEMP/versions-before.txt"
           echo "versions before this release: $(wc -l < "$RUNNER_TEMP/versions-before.txt")"
 
       - name: Deploy with wrangler
@@ -169,33 +171,17 @@ jobs:
           PREVIOUS_GOOD: ${{ steps.previous.outputs.previous_good }}
         run: |
           set -euo pipefail
-          # A version is ours only if it is BOTH tagged with this commit AND created by
-          # this run (absent from the pre-deploy snapshot), and only if exactly one
-          # version satisfies both. Recency alone proves nothing, and a re-deploy of the
-          # same commit produces a second version with the same tag -- that must fail
-          # closed rather than pick one at random.
+          # A version is ours only if it is tagged with this commit AND absent from the
+          # pre-deploy snapshot AND unique. The decision lives in ops/deploy_versions.py,
+          # which is unit-tested against real response shapes; inline jq here was neither.
           SHA="${{ github.event.workflow_run.head_sha }}"
-          LIST="$(curl -sS --fail -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$CF_API/accounts/$ACCOUNT/workers/scripts/$NEURONEST_WORKER/versions?per_page=50")"
-          printf '%s' "$LIST" | jq -e '(.success == true)' >/dev/null             || { echo "::error::Version list unavailable after the deploy; the deployed version cannot be confirmed."; exit 1; }
-          printf '%s' "$LIST" | jq -r --arg sha "$SHA"             '(.result // []) | map(select((.annotations["workers/tag"] // "") == $sha)) | .[].id'             | sort > "$RUNNER_TEMP/versions-tagged.txt"
-          printf '%s' "$LIST" | jq -r '(.result // [])[].id' | sort > "$RUNNER_TEMP/versions-after.txt"
-          comm -13 "$RUNNER_TEMP/versions-before.txt" "$RUNNER_TEMP/versions-after.txt" > "$RUNNER_TEMP/versions-new.txt" || true
-          comm -12 "$RUNNER_TEMP/versions-tagged.txt" "$RUNNER_TEMP/versions-new.txt" > "$RUNNER_TEMP/versions-mine.txt" || true
-          TAGGED_COUNT="$(grep -c . "$RUNNER_TEMP/versions-tagged.txt" || true)"
-          NEW_COUNT="$(grep -c . "$RUNNER_TEMP/versions-new.txt" || true)"
-          MINE_COUNT="$(grep -c . "$RUNNER_TEMP/versions-mine.txt" || true)"
-          echo "versions: tagged=$TAGGED_COUNT new=$NEW_COUNT tagged-and-new=$MINE_COUNT"
-          if [ "$MINE_COUNT" = "1" ]; then
-            VID="$(cat "$RUNNER_TEMP/versions-mine.txt")"
-            echo "version identified by tag + set difference"
-          elif [ "$MINE_COUNT" = "0" ] && [ "$NEW_COUNT" = "1" ] && [ "$TAGGED_COUNT" = "0" ]; then
-            VID="$(cat "$RUNNER_TEMP/versions-new.txt")"
-            echo "version identified by set difference (no tag annotation returned by the API)"
-          elif [ "$NEW_COUNT" = "0" ]; then
-            echo "::error::Deploy reported success but created no new Worker version."
+          npx --yes wrangler@4.171.0 versions list --name "$NEURONEST_WORKER" --json > "$RUNNER_TEMP/versions-after.json"
+          if ! VID="$(python3 ops/deploy_versions.py pick --before "$RUNNER_TEMP/versions-before.txt" --after "$RUNNER_TEMP/versions-after.json" --sha "$SHA")"; then
+            echo "::error::Could not identify the version created by this release."
             exit 1
-          else
-            echo "::error::$NEW_COUNT new version(s), $MINE_COUNT attributable to this run; refusing to guess which one is ours."
+          fi
+          if [ "$VID" = "${{ steps.previous.outputs.previous_good }}" ]; then
+            echo "::error::The identified version is still the previous last-known-good; the deploy did not take effect."
             exit 1
           fi
           echo "version_id=$VID" >> "$GITHUB_OUTPUT"
@@ -248,17 +234,16 @@ jobs:
         run: |
           set -uo pipefail
           UNCERTAIN="no"
-          if [ "$DEPLOY_RESULT" != "success" ]; then
-            # The deploy command failed. That does not prove Cloudflare refused it: a
-            # timeout or a dropped connection can happen after the version was accepted.
-            # If a new version exists anyway, treat production as changed-and-unverified.
-            if LIST="$(curl -sS --fail -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"                  "$CF_API/accounts/$ACCOUNT/workers/scripts/$NEURONEST_WORKER/versions?per_page=50")"; then
-              printf '%s' "$LIST" | jq -r '(.result // [])[].id' | sort > "$RUNNER_TEMP/versions-after-fail.txt"
-              NEW_AFTER_FAIL="$(comm -13 "$RUNNER_TEMP/versions-before.txt" "$RUNNER_TEMP/versions-after-fail.txt" | grep -c . || true)"
-              echo "new versions after a failed deploy step: $NEW_AFTER_FAIL"
-              [ "$NEW_AFTER_FAIL" -gt 0 ] && UNCERTAIN="yes"
+          if [ "$DEPLOY_RESULT" != "success" ] || [ "${{ steps.version.outcome }}" != "success" ]; then
+            # A failed command does not prove Cloudflare refused it: a timeout can happen
+            # after the version was accepted. Any new version, or an unreadable list,
+            # means production may have changed.
+            if npx --yes wrangler@4.171.0 versions list --name "$NEURONEST_WORKER" --json > "$RUNNER_TEMP/versions-check.json" 2>/dev/null                && python3 ops/deploy_versions.py ids "$RUNNER_TEMP/versions-check.json" | sort > "$RUNNER_TEMP/versions-check.txt"; then
+              NEW_AFTER_FAIL="$(comm -13 "$RUNNER_TEMP/versions-before.txt" "$RUNNER_TEMP/versions-check.txt" | grep -c . || true)"
+              echo "new versions after a failed step: $NEW_AFTER_FAIL"
+              [ "${NEW_AFTER_FAIL:-0}" -gt 0 ] && UNCERTAIN="yes"
             else
-              echo "::warning::The version list is unreadable after a failed deploy; assuming production may have changed."
+              echo "::warning::Version list unreadable after a failed deploy; assuming production may have changed."
               UNCERTAIN="yes"
             fi
           fi
@@ -345,7 +330,7 @@ jobs:
               "verify_result": os.environ["VERIFY_RESULT"],
               "deployment_attempted": os.environ.get("DEPLOYED", "unknown"),
               "version_confirmed": os.environ.get("VERSION_CONFIRMED", "unknown"),
-              "deployment_uncertain": os.environ.get("UNCERTAIN", "unknown"),
+              "deployment_uncertain": os.environ.get("UNCERTAIN") or "unknown",
               "triggered_by": os.environ["TRIGGERED_BY"],
               "approved_by": os.environ["APPROVED_BY"],
               "approval_state": os.environ["APPROVAL_STATE"],

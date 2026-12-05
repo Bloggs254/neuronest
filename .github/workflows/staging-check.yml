@@ -1,0 +1,47 @@
+# Staging check — read-only proof that the staging credential and the version read path
+# work against the staging Worker, before any deployment is rehearsed there.
+#
+# It cannot deploy: every call is a read. It is gated on STAGING_ENABLED and on the
+# `staging` environment, which holds only the staging credential, so a production
+# secret is not reachable from here.
+
+name: Staging check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Staging credential and read-path check
+    if: ${{ vars.STAGING_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: staging
+      url: https://neuronest-staging.workers.dev
+    env:
+      STAGING_WORKER: neuronest-staging
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      NEURONEST_WORKER: neuronest-staging
+    steps:
+      - name: Check out the verification scripts
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Credential scope (staging Worker reachable, production and Mbote denied)
+        run: |
+          set -uo pipefail
+          MBOTE_WORKERS="neuronest mbote-supply-system mbote-supply-demo" \
+            sh ops/verify-token-scope.sh | tee "$RUNNER_TEMP/scope.txt"
+
+      - name: Version list parses (real API shape, tested parser)
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.171.0 versions list --name "$STAGING_WORKER" --json > "$RUNNER_TEMP/versions.json"
+          python3 ops/deploy_versions.py check "$RUNNER_TEMP/versions.json"
+          echo "version count: $(python3 ops/deploy_versions.py ids "$RUNNER_TEMP/versions.json" | wc -l)"
