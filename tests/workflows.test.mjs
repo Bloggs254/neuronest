@@ -1,0 +1,294 @@
+// Static policy tests for the Phase 1 CI/CD workflow files.
+//
+// These are assertions over the workflow YAML and CODEOWNERS so that the
+// deployment policy (least privilege, approval gate, pinned actions, preview
+// isolation, no merge queue) cannot silently regress. They deliberately make no
+// network calls and need no dependencies.
+//
+// The existing pages.yml (GitHub Pages fallback) is out of scope here and is
+// still covered by tests/security.test.mjs.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const workflowsDir = resolve(root, '.github', 'workflows');
+
+const WORKFLOW_FILES = ['ci.yml', 'deploy.yml', 'rollback.yml', 'preview.yml'];
+
+// ---------------------------------------------------------------------------
+// Minimal indentation-based YAML subset parser.
+//
+// Handles the YAML these workflow files use: nested maps, block lists, inline
+// lists ([a, b]), quoted scalars, booleans, and literal block scalars (key: |).
+// It is a structural validator, not a full YAML 1.2 parser — but it is enough to
+// reject the mistakes that matter: tabs, malformed indentation, and bad entries.
+// ---------------------------------------------------------------------------
+function yamlParse(text) {
+  const rawLines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const tokens = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    let line = rawLines[i];
+    if (line.includes('\t')) throw new Error(`tab character in YAML at line ${i + 1}`);
+    // strip a '#' comment when it starts the line or follows whitespace
+    let cut = -1;
+    for (let j = 0; j < line.length; j++) {
+      if (line[j] === '#' && (j === 0 || line[j - 1] === ' ')) { cut = j; break; }
+    }
+    if (cut >= 0) line = line.slice(0, cut);
+    line = line.replace(/ +$/, '');
+    if (line.trim() === '') continue;
+    let indent = 0;
+    while (indent < line.length && line[indent] === ' ') indent++;
+    tokens.push({ indent, text: line.slice(indent), raw: line, lineNo: i + 1 });
+  }
+
+  let pos = 0;
+
+  function parseScalar(s) {
+    s = s.trim();
+    if (s === '') return null;
+    if (s[0] === '[' && s[s.length - 1] === ']') {
+      const inner = s.slice(1, -1).trim();
+      if (inner === '') return [];
+      return inner.split(',').map((x) => parseScalar(x));
+    }
+    if ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'")) {
+      return s.slice(1, -1);
+    }
+    if (s === 'true' || s === 'false') return s === 'true';
+    if (s === 'null' || s === '~') return null;
+    if (/^-?\d+$/.test(s)) return parseInt(s, 10);
+    return s;
+  }
+
+  function readBlockScalar(keyIndent) {
+    const out = [];
+    let base = null;
+    while (pos < tokens.length) {
+      const t = tokens[pos];
+      if (t.indent <= keyIndent) break;
+      if (base === null) base = t.indent;
+      out.push(t.raw.slice(Math.min(base, t.raw.length)));
+      pos++;
+    }
+    while (out.length && out[out.length - 1].trim() === '') out.pop();
+    return out.join('\n');
+  }
+
+  function setEntry(map, key, val, keyIndent) {
+    if (val === '') {
+      const next = tokens[pos];
+      map[key] = next && next.indent > keyIndent ? parseBlock() : null;
+    } else if (val === '|' || val === '|-' || val === '>' || val === '>') {
+      map[key] = readBlockScalar(keyIndent);
+    } else {
+      map[key] = parseScalar(val);
+    }
+  }
+
+  function readMap(indent) {
+    const map = {};
+    while (pos < tokens.length) {
+      const t = tokens[pos];
+      if (t.indent < indent) break;
+      if (t.indent !== indent) throw new Error(`bad indent at line ${t.lineNo}`);
+      if (t.text === '-' || t.text.startsWith('- ')) break;
+      const m = t.text.match(/^([^:]+):(.*)$/);
+      if (!m) throw new Error(`bad map entry at line ${t.lineNo}: "${t.text}"`);
+      pos++;
+      setEntry(map, m[1].trim(), m[2].trim(), indent);
+    }
+    return map;
+  }
+
+  function readList(indent) {
+    const arr = [];
+    while (pos < tokens.length) {
+      const t = tokens[pos];
+      if (t.indent < indent) break;
+      if (t.indent !== indent) throw new Error(`bad indent at line ${t.lineNo}`);
+      if (!(t.text === '-' || t.text.startsWith('- '))) break;
+      pos++;
+      const rest = t.text === '-' ? '' : t.text.slice(2);
+      if (rest === '') {
+        const next = tokens[pos];
+        arr.push(next && next.indent > indent ? parseBlock() : null);
+      } else if (/^[^\s:]+:/.test(rest)) {
+        // inline map item: "- key: value", continuation keys at indent + 2
+        const item = {};
+        const entryIndent = indent + 2;
+        const m = rest.match(/^([^:]+):(.*)$/);
+        setEntry(item, m[1].trim(), m[2].trim(), entryIndent);
+        while (pos < tokens.length) {
+          const t2 = tokens[pos];
+          if (t2.indent < entryIndent) break;
+          if (t2.indent !== entryIndent) throw new Error(`bad indent at line ${t2.lineNo}`);
+          if (t2.text === '-' || t2.text.startsWith('- ')) break;
+          const m2 = t2.text.match(/^([^:]+):(.*)$/);
+          if (!m2) throw new Error(`bad map entry at line ${t2.lineNo}`);
+          pos++;
+          setEntry(item, m2[1].trim(), m2[2].trim(), entryIndent);
+        }
+        arr.push(item);
+      } else {
+        arr.push(parseScalar(rest));
+      }
+    }
+    return arr;
+  }
+
+  function parseBlock() {
+    const t = tokens[pos];
+    if (!t) return null;
+    const ind = t.indent;
+    if (t.text === '-' || t.text.startsWith('- ')) return readList(ind);
+    return readMap(ind);
+  }
+
+  return parseBlock();
+}
+
+function loadWorkflow(name) {
+  return { name, raw: readFileSync(resolve(workflowsDir, name), 'utf8') };
+}
+
+const workflows = WORKFLOW_FILES.map(loadWorkflow);
+const docs = {};
+for (const wf of workflows) {
+  try {
+    docs[wf.name] = yamlParse(wf.raw);
+  } catch (err) {
+    docs[wf.name] = null;
+    docs[wf.name + ':error'] = err;
+  }
+}
+
+const job = (name, jobName) => (docs[name] && docs[name].jobs ? docs[name].jobs[jobName] : null);
+
+test('every workflow parses as YAML', () => {
+  for (const wf of workflows) {
+    assert.ok(docs[wf.name] !== null, `${wf.name}: ${docs[wf.name + ':error'] || 'invalid YAML'}`);
+    assert.equal(typeof docs[wf.name], 'object');
+  }
+});
+
+test('every workflow has an explicit, least-privilege permissions block', () => {
+  const forbiddenWrite = new Set([
+    'contents', 'id-token', 'pages', 'deployments', 'environments',
+    'checks', 'issues', 'pull-requests', 'packages', 'security-events',
+    'statuses', 'secrets', 'repository-projects', 'discussions', 'attestations',
+  ]);
+  for (const wf of workflows) {
+    const doc = docs[wf.name];
+    assert.ok(doc.permissions, `${wf.name}: missing top-level permissions`);
+    assert.ok(Object.keys(doc.permissions).length > 0, `${wf.name}: empty permissions`);
+    for (const [scope, level] of Object.entries(doc.permissions)) {
+      assert.notEqual(level, 'write', `${wf.name}: top-level ${scope}: write`);
+    }
+    for (const [jobName, j] of Object.entries(doc.jobs || {})) {
+      for (const [scope, level] of Object.entries(j.permissions || {})) {
+        assert.ok(!forbiddenWrite.has(scope) || level !== 'write',
+          `${wf.name}/${jobName}: forbidden ${scope}: write`);
+        if (level === 'write') {
+          const allowed = scope === 'actions' && wf.name === 'deploy.yml' && jobName === 'rollback';
+          assert.ok(allowed, `${wf.name}/${jobName}: ${scope}: write not allowed`);
+        }
+      }
+    }
+  }
+});
+
+test('deploy.yml declares environment: production', () => {
+  const env = job('deploy.yml', 'deploy').environment;
+  assert.ok(env, 'deploy job missing environment');
+  assert.equal(typeof env === 'string' ? env : env.name, 'production');
+});
+
+test('deploy job serialises production deploys and never cancels them', () => {
+  const c = job('deploy.yml', 'deploy').concurrency;
+  assert.ok(c, 'deploy job missing concurrency');
+  assert.equal(c.group, 'production-deploy');
+  assert.equal(c['cancel-in-progress'], false);
+});
+
+test('no hardcoded secrets or unapproved secret references', () => {
+  const approved = new Set(['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_PREVIEW_API_TOKEN', 'GITHUB_TOKEN']);
+  const secretPatterns = [
+    /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+    /\bgh[pousr]_[A-Za-z0-9]{30,}\b/,
+    /\bgithub_pat_[A-Za-z0-9_]{70,}\b/,
+    /\bsk-(?:proj-)?[A-Za-z0-9_-]{40,}\b/,
+    /\bAKIA[0-9A-Z]{16}\b/,
+    /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
+  ];
+  for (const wf of workflows) {
+    for (const pat of secretPatterns) {
+      assert.ok(!pat.test(wf.raw), `${wf.name}: hardcoded credential matched ${pat}`);
+    }
+    for (const m of wf.raw.matchAll(/secrets\.([A-Za-z0-9_]+)/g)) {
+      assert.ok(approved.has(m[1]), `${wf.name}: unapproved secret reference secrets.${m[1]}`);
+    }
+    assert.ok(!/CLOUDFLARE_API_TOKEN\s*[:=]\s*["']?[A-Za-z0-9_-]{10,}/.test(wf.raw),
+      `${wf.name}: literal CLOUDFLARE_API_TOKEN value present`);
+  }
+});
+
+test('wrangler action is pinned to a full 40-character SHA', () => {
+  const refs = [];
+  for (const wf of workflows) {
+    for (const m of wf.raw.matchAll(/cloudflare\/wrangler-action@([^\s#]+)/g)) refs.push(m[1]);
+  }
+  assert.ok(refs.length > 0, 'no wrangler-action reference found');
+  for (const ref of refs) assert.match(ref, /^[0-9a-f]{40}$/, `wrangler-action not pinned to full SHA: ${ref}`);
+});
+
+test('all third-party actions are pinned to full 40-character SHAs', () => {
+  for (const wf of workflows) {
+    for (const m of wf.raw.matchAll(/uses:\s*([^\s#]+)/g)) {
+      const ref = m[1];
+      assert.match(ref, /^[^@]+@[0-9a-f]{40}$/, `${wf.name}: unpinned action ${ref}`);
+    }
+  }
+});
+
+test('preview workflow never references the production worker name or domain', () => {
+  const preview = loadWorkflow('preview.yml');
+  assert.ok(!/neuronest(?!-preview)/.test(preview.raw), 'preview.yml references the production worker name');
+  assert.ok(!/neuronest\.co\.ke/.test(preview.raw), 'preview.yml references the production domain');
+});
+
+test('CODEOWNERS covers the workflow directory and the verifier', () => {
+  const p = resolve(root, '.github', 'CODEOWNERS');
+  assert.ok(existsSync(p), 'CODEOWNERS missing');
+  const raw = readFileSync(p, 'utf8');
+  assert.match(raw, /\.github\/workflows\/\*\*/);
+  assert.match(raw, /scripts\/post-release-verify\.py/);
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    assert.match(trimmed, /\s+@[\w-]+\s*$/, `CODEOWNERS line missing owner: ${trimmed}`);
+  }
+});
+
+test('no merge queue or merge_group trigger anywhere', () => {
+  for (const wf of workflows) {
+    assert.ok(!/merge_group/.test(wf.raw), `${wf.name}: merge_group trigger present`);
+    assert.ok(!/merge[-_ ]queue/i.test(wf.raw), `${wf.name}: merge queue reference present`);
+  }
+});
+
+test('deploy is gated on CI success (workflow_run), never on push', () => {
+  const on = docs['deploy.yml'].on;
+  assert.ok(on.workflow_run, 'deploy.yml missing workflow_run trigger');
+  assert.ok(!on.push, 'deploy.yml must not deploy on push');
+});
+
+test('ci.yml has no deploy capability', () => {
+  const ci = loadWorkflow('ci.yml');
+  assert.ok(!/wrangler/i.test(ci.raw), 'ci.yml must not run wrangler');
+  assert.ok(!/CLOUDFLARE_API_TOKEN/.test(ci.raw), 'ci.yml must not reference the deploy token');
+});

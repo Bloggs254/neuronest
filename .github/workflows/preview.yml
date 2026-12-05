@@ -1,0 +1,41 @@
+# Preview — deploy a build to a SEPARATE preview worker (neuronest-preview).
+#
+# PHASE 2 — DISABLED BY DEFAULT. This workflow is `workflow_dispatch` only, so it
+# never runs automatically. It targets the dedicated preview worker on its own
+# workers.dev hostname and uses a token scoped to THAT worker only.
+#
+# The production worker name and the production domain never appear in this file.
+
+name: Preview (Phase 2 — disabled)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Deploy to preview worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Build
+        run: |
+          node scripts/build-production.mjs
+          node scripts/build-m3-v2.mjs
+          node scripts/sync-public.mjs
+          node scripts/deploy-config.mjs --write-and-check
+      - name: Deploy to preview worker
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+          command: deploy --config wrangler.preview.jsonc
