@@ -495,3 +495,77 @@ test('the account identifier is a secret in every workflow, never a variable', (
     assert.ok(raw.includes('secrets.CLOUDFLARE_ACCOUNT_ID'), `${file} must read the account id from the environment secret`);
   }
 });
+
+// --- deploy path corrections after the first live release ---
+
+test('the dist artifact is extracted beside the tree and swapped in', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const downloads = raw.split(String.fromCharCode(10))
+    .filter((l) => l.includes('gh run download') && !l.trim().startsWith('#'));
+  assert.ok(downloads.every((l) => !l.includes('--dir dist')), 'must not extract straight into dist: existing files break it');
+  assert.ok(raw.includes('$RUNNER_TEMP/artifact'), 'extract to a temporary directory first');
+  assert.ok(raw.includes('rm -rf dist') && raw.includes('mv "$RUNNER_TEMP/artifact" dist'), 'replace dist with the artifact');
+  assert.ok(raw.includes('no index.html'), 'assert the artifact actually contains the site');
+});
+
+test('the deployed version id comes from the API, not from action outputs that do not exist', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(!raw.includes('outputs.deployment-id'), 'wrangler-action has no deployment-id output');
+  assert.ok(!raw.includes('outputs.command-stdout'), 'the output is called command-output');
+  assert.ok(raw.includes('/workers/scripts/$NEURONEST_WORKER/versions'), 'read versions from the API');
+  assert.ok(raw.includes('created no new Worker version'), 'a deploy that leaves the old version must fail');
+});
+
+test('verification retries before it fails, without weakening the checks', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(/for attempt in 1 2 3/.test(raw), 'three attempts for edge propagation');
+  assert.ok(raw.includes('retrying in 20s'), 'with a pause between attempts');
+});
+
+test('the ledger distinguishes "verification never ran" from "verification failed"', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes("'not-run'"), 'a skipped verification must not be recorded as a failure');
+  assert.ok(raw.includes('deployment_attempted'), 'the ledger must state whether a deploy was attempted');
+});
+
+test('the deployed version is tied to this run, not merely the newest one', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(/command: deploy --tag/.test(raw), 'the deploy must tag the version with the commit');
+  assert.ok(raw.includes('versions-before.txt'), 'snapshot versions before deploying');
+  assert.ok(!raw.includes('sort_by(.created_on) | last'), 'newest by creation time is not proof of ownership');
+  assert.ok(raw.includes('workers/tag'), 'identify by the tag wrangler was given');
+  assert.ok(raw.includes('refusing to guess which one is ours'), 'multiple new versions must fail closed');
+  assert.ok(raw.includes('created no new Worker version'), 'a no-op deploy must fail');
+});
+
+test('the version-identification block behaves correctly in every case (extracted shell)', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const script = resolve(root, 'ops', 'tests', 'deploy_capture_scenarios.py');
+  let r = spawnSync('python3', [script], { encoding: 'utf8', timeout: 120000 });
+  if (r.error && r.error.code === 'ENOENT') r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
+  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  assert.equal(r.status, 0, `capture scenarios failed: ${out.slice(-600)}`);
+  assert.match(out, /6\/6 capture scenarios passed/);
+});
+
+test('review round 2: API failures, rollback scope and propagation tolerance', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(/curl -sS --fail/.test(raw), 'version API calls must fail on HTTP errors, not read as an empty list');
+  assert.ok(raw.includes("(.success == true)"), 'the API payload must be asserted successful');
+  assert.ok(/steps\.version\.outcome == 'failure'/.test(raw), 'a capture failure after a successful deploy must still roll back');
+  assert.ok(/for attempt in 1 2 3/.test(raw.split('Verify recovery after rollback')[1] || ''), 'recovery verification must also retry');
+  assert.ok(!/--message "release /.test(raw), 'space-free wrangler messages only');
+  assert.equal((raw.match(/sort_by\(\.created_at\)/g) || []).length >= 2, true, 'repo-level artifact lookups must sort by created_at');
+  assert.ok(raw.includes('version_confirmed'), 'the ledger must state whether the version was confirmed');
+});
+
+test('an uncertain deploy outcome is treated as production possibly changed', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(/id: outcome/.test(raw), 'a step must assess the outcome after a failed deploy');
+  assert.ok(raw.includes('after a failed deploy step'), 'it must look for versions created by the failed command');
+  assert.ok(raw.includes('assuming production may have changed'), 'an unreadable version list must assume the worst');
+  assert.ok(/steps\.outcome\.outputs\.uncertain == 'yes'/.test(raw), 'the rollback must fire on an uncertain outcome');
+  assert.ok(raw.includes('deployment_uncertain'), 'the ledger must record the uncertainty');
+  const rollbackIf = raw.split('id: rollback')[1].split('uses:')[0];
+  assert.ok(rollbackIf.includes('always()'), 'the rollback must be reachable after a failed deploy step');
+});

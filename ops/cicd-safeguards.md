@@ -235,3 +235,33 @@ identifier, not a credential, but it had no business being in a log.
   is the exact mechanism that exposed the value; secrets do not need it.
 - Policy tests assert that no workflow references `vars.CLOUDFLARE_ACCOUNT_ID` and
   that no workflow contains a masking command.
+
+---
+
+## Round 4 — independent review findings resolved
+
+Tech Expert reviewed the corrected deploy path (`ops/pipeline-review-2026-12-05.md`,
+branch `fix/deploy-artifact-download @ bbf56b4`) with an offline simulator over eleven
+failure scenarios. No blocker on the happy path. Every finding is resolved:
+
+- **M1, version identification.** Tag match alone was ambiguous: re-deploying the same
+  commit produces two versions with the same tag, and the API does not document list
+  order. A version is now accepted only when it is tagged with the commit **and** absent
+  from the pre-deploy snapshot **and** unique. Several candidates, or none, fail closed.
+- **M2, capture failure after a successful deploy.** The version calls now use
+  `curl --fail` and assert `success == true`, and a capture failure triggers the same
+  rollback as a verification failure, so production is never left on an unconfirmed
+  version.
+- **m1, recovery retries.** Recovery verification now makes three attempts, like the main
+  verification.
+- **m3, wrangler message quoting.** Messages are space-free (`release-<sha>`,
+  `rollback-<sha>`) so command splitting cannot break them.
+- **m4, artifact ordering.** Repository-level artifact lookups sort by `created_at`
+  instead of trusting the API's default order.
+- **m5, rollback message.** The automatic rollback now records a message too.
+- **m2, ledger clarity.** The ledger records `version_confirmed` alongside
+  `deployment_attempted`.
+
+Added `ops/tests/deploy_capture_scenarios.py`, which extracts the shipped decision block
+and runs it as real shell across six cases (one tagged+new, duplicate tags, no tag with
+one new, no tag with several, no-op deploy, nothing at all): 6/6.

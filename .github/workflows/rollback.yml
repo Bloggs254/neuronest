@@ -56,7 +56,7 @@ jobs:
           set -uo pipefail
           TARGET="${{ inputs.version_id }}"
           if [ -z "$TARGET" ]; then
-            LKG_RUN="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=last-known-good&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
+            LKG_RUN="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=last-known-good&per_page=20" --jq '(.artifacts | sort_by(.created_at) | last | .workflow_run.id) // empty' 2>/dev/null || true)"
             if [ -n "$LKG_RUN" ]; then
               gh run download "$LKG_RUN" --name last-known-good --dir .lkg >/dev/null 2>&1 || true
               TARGET="$(tr -d '\r\n' < .lkg/last-known-good.txt 2>/dev/null || true)"
@@ -122,7 +122,7 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p .ledger
-          HIST_RUN="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=deploy-history&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
+          HIST_RUN="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=deploy-history&per_page=20" --jq '(.artifacts | sort_by(.created_at) | last | .workflow_run.id) // empty' 2>/dev/null || true)"
           if [ -n "$HIST_RUN" ]; then
             gh run download "$HIST_RUN" --name deploy-history --dir .ledger/hist >/dev/null 2>&1 || true
             if [ -f .ledger/hist/deploy-history.jsonl ]; then
