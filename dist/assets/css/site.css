@@ -120,6 +120,8 @@ html{scroll-padding-top:96px}
 .frame-phone figcaption span::after{content:" · "}
 .frame-phone figcaption a{color:#ffb020}
 .shot-note{margin-top:46px;font-size:.92rem;color:#3f3d57;font-weight:500}
+/* Context-aware: the note appears on the dark Work band and on light case-study bands */
+.dark .shot-note,.case-band.dark .shot-note{color:#b8b6cc}
 
 /* Case study layout */
 .case-head{max-width:72ch}
