@@ -19,10 +19,18 @@ test('visual refinement retains all three prices and exact package limitations',
 test('portfolio enlargement is a local genuine screenshot, not a demo or new capability',()=>{
   assert.match(html,/class="work-card work-flagship"/);
   assert.match(html,/<a class="work-image"[^>]*href="assets\/projects\/openduka-preview\.webp"[^>]*>/);
-  assert.match(html,/<a class="work-image"[^>]*href="assets\/projects\/mbote-desktop-overview\.png"[^>]*>/);
+  assert.match(html,/<a class="frame-screen" href="assets\/projects\/mbote-desktop-overview\.png"[^>]*>/);
+  assert.match(html,/<a href="assets\/projects\/mbote-mobile-overview\.png"[^>]*>full screen<\/a>/);
   assert.match(html,/target="_blank" rel="noopener noreferrer"/);
   assert.match(html,/Genuine product screenshot. Fictional sample data/);
   assert.match(html,/In development/);
   assert.match(html,/Concept, not a client project/);
   assert.match(html,/does not take payments or fulfil orders/);
+});
+
+test('the work section lists each project exactly once', () => {
+  const section = html.match(/<section[^>]*id="work"[\s\S]*?<\/section>/)?.[0] || '';
+  const cards = [...section.matchAll(/<article class="work-card[^"]*"[\s\S]*?<\/article>/g)].map(m => m[0]);
+  const titles = cards.map(c => /<h3[^>]*>(.*?)<\/h3>/.exec(c)?.[1].replace(/<[^>]+>/g, '').trim());
+  assert.deepEqual(titles, ['Mbote Supply System', 'OpenDuka', 'A clearer shopfront']);
 });

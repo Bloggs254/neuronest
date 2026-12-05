@@ -25,40 +25,46 @@
     </div>
     <div class="work-grid">
       <article class="work-card work-flagship">
-        <div class="work-heading">
-          <div>
-            <p class="product-kind">Systems &middot; Investor demonstration</p>
-            <h3>Mbote Supply System</h3>
-            <span class="status">Investor demonstration</span>
-          </div>
-          <div class="work-summary">
-            <p>An investor demonstration of a distribution business system, developed by NeuroNest,
-            in which stock, purchasing, sales, payments and approvals run from one record.</p>
-            <a class="plain-link" href="#mbote-detail">Read the case study</a>
-          </div>
-        </div>
-        <figure>
-          <a class="work-image" href="assets/projects/mbote-desktop-overview.png" target="_blank" rel="noopener noreferrer" aria-label="View the full-size Mbote Supply demonstration screenshot">
-            <img src="assets/projects/mbote-desktop-overview.png" alt="Mbote Supply System dashboard showing inventory value, sales, gross profit and low-stock alerts, using synthetic demonstration data" width="1440" height="1024">
-          </a>
-          <figcaption>
-            <span>Synthetic demonstration data. No real customer or company information.</span>
-            <a class="plain-link image-link" href="assets/projects/mbote-desktop-overview.png" target="_blank" rel="noopener noreferrer">View full size</a>
-          </figcaption>
-        </figure>
-      </article>
-
-      <article class="work-card work-concept">
+      <div class="work-heading">
         <div>
-          <p class="product-kind">Product &middot; In development</p>
-          <h3 style="margin-block:10px 12px">OpenDuka</h3>
-          <span class="status">In development</span>
-          <p style="margin-top:16px;max-width:52ch">A business-systems project focused on the records
-          behind a trading day. Hosting, security and readiness for real business use are still being
-          verified, so it is not open to customers.</p>
-          <a class="plain-link" href="work/openduka.html">Read the project notes</a>
+          <p class="product-kind">Systems &middot; Investor demonstration</p>
+          <h3>Mbote Supply System</h3>
+          <span class="status">Investor demonstration</span>
         </div>
-      </article>
+        <div class="work-summary">
+          <p>One controlled record for stock, purchasing, sales and payments in a distribution
+          business, built by NeuroNest to show how the work holds together end to end.</p>
+          <ul class="work-highlights">
+            <li>Stock held physical, reserved and available</li>
+            <li>Purchasing across four separate roles</li>
+            <li>Maker-checker approval on counts, refunds and expenses</li>
+          </ul>
+          <div class="work-actions">
+            <a class="plain-link" href="#mbote-detail">Explore the case study</a>
+            <a class="button primary small" href="#contact">Discuss a similar project</a>
+          </div>
+        </div>
+      </div>
+      
+        <div class="showcase" role="group" aria-label="Mbote Supply System product screenshots">
+          <figure class="frame-browser">
+            <div class="frame-bar" aria-hidden="true"><span></span><span></span><span></span><i>Demo workspace</i></div>
+            <a class="frame-screen" href="assets/projects/mbote-desktop-overview.png" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size desktop screenshot in a new tab">
+              <img src="assets/projects/mbote-desktop-overview.png" alt="Mbote Supply System desktop dashboard showing synthetic stock, sales and payment figures" width="1440" height="1024" loading="lazy" decoding="async">
+            </a>
+          </figure>
+          <figure class="frame-phone">
+            <div class="phone-screen">
+              <img src="assets/projects/mbote-mobile-overview.png" alt="Mbote Supply System on a phone, cropped to the top of the screen. Synthetic demonstration data." width="430" height="620" loading="lazy" decoding="async">
+            </div>
+            <figcaption><span>Cropped preview</span> <a href="assets/projects/mbote-mobile-overview.png" target="_blank" rel="noopener noreferrer" aria-label="Open the full mobile screenshot in a new tab">full screen</a></figcaption>
+          </figure>
+        </div>
+        <p class="shot-note">Synthetic demonstration data. No real customer or company information.</p>
+
+    </article>
+
+      
     
 <article class="work-card work-flagship"><div class="work-heading"><div><p class="product-kind">Flagship product</p><h3>OpenDuka</h3><span class="status">In development</span></div><div class="work-summary"><p>A business-systems project focused on the records behind a trading day. Hosting, security and readiness for real business use still need verification.</p><a class="plain-link" href="work/openduka.html">Read the project notes</a></div></div><figure><a class="work-image" href="assets/projects/openduka-preview.webp" target="_blank" rel="noopener noreferrer" aria-label="Open full-size OpenDuka screenshot in a new tab"><img src="assets/projects/openduka-preview.webp" alt="OpenDuka reports screen showing fictional sales and cost totals" width="960" height="640" loading="lazy"></a><figcaption><span>Genuine product screenshot. Fictional sample data.</span><a class="plain-link image-link" href="assets/projects/openduka-preview.webp" target="_blank" rel="noopener noreferrer">View full size<span class="sr-only"> OpenDuka screenshot (new tab)</span></a></figcaption></figure></article>
 <article class="work-card work-concept"><figure><div class="work-image"><img src="assets/demos/shopfront.webp" alt="Everyday Goods storefront concept with product cards and a shopping bag layout" width="960" height="640" loading="lazy"></div><figcaption>Design concept for a fictional shop.</figcaption></figure><div class="concept-copy"><span class="status">Concept, not a client project</span><h3>A clearer shopfront</h3><p>A sample storefront exploring how products and useful details can be presented clearly. It does not take payments or fulfil orders.</p><a class="plain-link" href="work/index.html">Browse the work overview</a></div></article>
@@ -66,65 +72,116 @@
   </div>
 </section>
 
-<section class="band soft anchor" id="mbote-detail" aria-labelledby="mbote-title">
-  <div class="wrap">
-    <div class="section-top">
-      <h2 id="mbote-title">Mbote Supply System</h2>
-      <p>An investor demonstration built by NeuroNest, showing how a distributor's stock,
-      purchasing, selling and payments can live in one controlled record.</p>
-    </div>
-
-    <div class="about-layout">
-      <div>
-        <p class="product-kind">The problem</p>
-        <h3 style="margin-block:10px 14px">Records spread across five places</h3>
-        <p>Distributors often track stock, purchasing, sales and payments across notebooks,
-        spreadsheets and messaging. That makes it hard to see what is genuinely available, who
-        approved a payment, or why a shelf count disagrees with the record. Discrepancies are found
-        late, if they are found at all.</p>
+<section class="band anchor case-band" id="mbote-detail" aria-labelledby="mbote-title">
+    <div class="wrap">
+      <div class="case-head">
+        <p class="product-kind">Selected project &middot; Investor demonstration</p>
+        <h2 id="mbote-title">Mbote Supply System</h2>
+        <p class="case-lede">An investor demonstration built by NeuroNest, showing how a distributor's
+        stock, purchasing, selling and payments can live in one controlled record.</p>
+        <ul class="case-meta" role="list">
+          <li>Distribution system</li>
+          <li>Seven staff roles</li>
+          <li>Eight currencies</li>
+        </ul>
       </div>
-      <div>
-        <p class="product-kind">The design intent</p>
-        <h3 style="margin-block:10px 14px">Designed to reduce operational losses</h3>
-        <p>The system separates requesting, approving, receiving and paying, so no single person can
-        move stock or money alone. Duplicate payment references are rejected, overpayments are
-        blocked, returned goods are quarantined rather than quietly returned to sale, and a stock
-        count is refused if it is stale or falls below stock already promised to customers.</p>
-        <p class="review-note">A stock difference is treated as a question to investigate, not an
-        accusation.</p>
+
+      
+      <div class="showcase" role="group" aria-label="Mbote Supply System product screenshots">
+        <figure class="frame-browser">
+          <div class="frame-bar" aria-hidden="true"><span></span><span></span><span></span><i>Demo workspace</i></div>
+          <a class="frame-screen" href="assets/projects/mbote-desktop-overview.png" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size desktop screenshot in a new tab">
+            <img src="assets/projects/mbote-desktop-overview.png" alt="Mbote Supply System desktop dashboard showing synthetic stock, sales and payment figures" width="1440" height="1024" loading="lazy" decoding="async">
+          </a>
+        </figure>
+        <figure class="frame-phone">
+          <div class="phone-screen">
+            <img src="assets/projects/mbote-mobile-overview.png" alt="Mbote Supply System on a phone, cropped to the top of the screen. Synthetic demonstration data." width="430" height="620" loading="lazy" decoding="async">
+          </div>
+          <figcaption><span>Cropped preview</span> <a href="assets/projects/mbote-mobile-overview.png" target="_blank" rel="noopener noreferrer" aria-label="Open the full mobile screenshot in a new tab">full screen</a></figcaption>
+        </figure>
+      </div>
+      <p class="shot-note">Synthetic demonstration data. No real customer or company information.</p>
+
+
+      <div class="case-grid">
+        <article class="case-block">
+          <p class="product-kind">The business challenge</p>
+          <h3>Records spread across five places</h3>
+          <p>Distributors often track stock, purchasing, sales and payments across notebooks,
+          spreadsheets and messaging. That makes it hard to see what is genuinely available, who
+          approved a payment, or why a shelf count disagrees with the record. Discrepancies are found
+          late, if they are found at all.</p>
+        </article>
+        <article class="case-block">
+          <p class="product-kind">The solution</p>
+          <h3>One record, with each decision owned by someone</h3>
+          <p>The system separates requesting, approving, receiving and paying, so no single person can
+          move stock or money alone. Duplicate payment references are rejected, overpayments are
+          blocked, returned goods are quarantined rather than quietly returned to sale, and a stock
+          count is refused if it is stale or falls below stock already promised to customers.</p>
+        </article>
+      </div>
+
+      <div class="case-section">
+        <p class="product-kind">How the system works</p>
+        <h3>Four steps, four different people</h3>
+        <ol class="flow" role="list">
+          <li><span class="flow-num">01</span><div><h4>Request</h4><p>A need is raised on the record, not in a message thread.</p></div></li>
+          <li><span class="flow-num">02</span><div><h4>Approve</h4><p>A second person authorises it, including partial receipts.</p></div></li>
+          <li><span class="flow-num">03</span><div><h4>Receive</h4><p>Stock arrives into batches with expiry dates and is held as available.</p></div></li>
+          <li><span class="flow-num">04</span><div><h4>Pay</h4><p>Payment is verified against a unique reference before dispatch is released.</p></div></li>
+        </ol>
+      </div>
+
+      <div class="case-section">
+        <p class="product-kind">Key capabilities</p>
+        <h3>What the demonstration shows</h3>
+        <div class="cap-grid">
+          <article class="cap-card"><h4>Stock held three ways</h4><p>Physical, reserved and available stock held separately, so a customer promise reduces the stock still available to promise to another customer.</p></article>
+          <article class="cap-card"><h4>Batches and expiry</h4><p>Batches and expiry dates, with first-expiry-first-out dispatch and expired stock blocked.</p></article>
+          <article class="cap-card"><h4>Purchasing in stages</h4><p>Purchasing as request, approval, receipt and payment across different people, including partial receipts.</p></article>
+          <article class="cap-card"><h4>Sales and payment control</h4><p>Credit sales, discount thresholds, payment verification with unique references, and dispatch control.</p></article>
+          <article class="cap-card"><h4>Maker-checker approvals</h4><p>Stock counts, refunds and larger expenses routed through maker-checker approval.</p></article>
+          <article class="cap-card"><h4>Management visibility</h4><p>A management view of stock differences, unusual discounts, after-hours activity and suspended profiles.</p></article>
+          <article class="cap-card"><h4>Roles, currencies and languages</h4><p>Seven staff roles on a responsive interface, with eight currencies using manually maintained rates and four language preferences with English as the fallback.</p></article>
+        </div>
+      </div>
+
+      <div class="case-section">
+        <p class="product-kind">Operational controls and loss prevention</p>
+        <h3>Designed to reduce operational losses</h3>
+        <p>The controls are structural rather than advisory: separation of duties, unique payment
+        references, blocked overpayments, quarantined returns and counts that refuse to post against
+        stale data. A stock difference is treated as a question to investigate, not an accusation.</p>
+      </div>
+
+      <div class="case-section case-experience">
+        <p class="product-kind">Desktop and mobile experience</p>
+        <h3>The same record, sized to the device</h3>
+        <p>The interface is built to work at counter level on a phone and at desk level on a larger
+        screen. The screenshots above are the demonstration build; the phone view is cropped to the top
+        of the screen, and the full capture opens separately.</p>
+      </div>
+
+      <div class="case-section case-status">
+        <p class="product-kind">Current development status</p>
+        <h3>An investor demonstration, not a live deployment</h3>
+        <p>It shows server-enforced roles, inventory with batches and expiry, purchasing with partial
+        receipts, sales with reservations, payment verification, stock counts, refunds, activity history
+        and data export. It does not yet include multi-factor sign-in, invoice or tax handling, bank or
+        M-Pesa reconciliation, or a completed independent security review. It is a demonstration of
+        approach and capability, not a live client deployment or an accounting product.</p>
+      </div>
+
+      <div class="case-cta">
+        <h3>Discuss a similar project</h3>
+        <p>If your business runs on records that no longer agree with each other, we can scope the
+        smallest system that fixes it.</p>
+        <a class="button primary" href="#contact">Discuss a similar project</a>
       </div>
     </div>
-
-    <div style="display:grid;gap:14px;margin-top:40px">
-      <p class="product-kind">What the demonstration shows</p>
-      <ul style="margin:0;padding-left:20px;max-width:70ch;display:grid;gap:6px">
-        <li>Physical, reserved and available stock held separately, so a customer promise reduces the stock still available to promise to another customer.</li>
-        <li>Batches and expiry dates, with first-expiry-first-out dispatch and expired stock blocked.</li>
-        <li>Purchasing as request, approval, receipt and payment across different people, including partial receipts.</li>
-        <li>Credit sales, discount thresholds, payment verification with unique references, and dispatch control.</li>
-        <li>Stock counts, refunds and larger expenses routed through maker-checker approval.</li>
-        <li>A management view of stock differences, unusual discounts, after-hours activity and suspended profiles.</li>
-        <li>Seven staff roles on a responsive interface, with eight currencies using manually maintained rates and four language preferences with English as the fallback.</li>
-      </ul>
-    </div>
-
-    <div class="package-note" style="margin-top:32px;max-width:75ch">
-      <strong>Scope of the demonstration.</strong> It shows server-enforced roles, inventory with
-      batches and expiry, purchasing with partial receipts, sales with reservations, payment
-      verification, stock counts, refunds, activity history and data export. It does not yet include
-      multi-factor sign-in, invoice or tax handling, bank or M-Pesa reconciliation, or a completed
-      independent security review. It is a demonstration of approach and capability, not a live client
-      deployment or an accounting product.
-    </div>
-
-    <p style="margin-top:28px"><a class="button primary" href="#contact">Discuss a system like this</a></p>
-
-    <figure style="margin-top:36px;max-width:380px">
-      <div class="work-image"><img src="assets/projects/mbote-mobile-overview.png" alt="Mobile view of the Mbote Supply System dashboard, using synthetic demonstration data" width="430" height="932" loading="lazy"></div>
-      <figcaption class="muted" style="font-size:.9rem;margin-top:8px">Same system at phone width. Synthetic demonstration data.</figcaption>
-    </figure>
-  </div>
-</section>
+  </section>
 <section class="band anchor" id="how-we-work" aria-labelledby="approach-title"><div class="wrap"><div class="section-top"><h2 id="approach-title">Understand it. Build it. Review it together.</h2><p>A useful build begins with a shared understanding of the problem, the scope and what will count as working.</p></div><ol class="process"><li><div><h3>Talk it through</h3><p>Explain what happens now and what needs to improve. We work out what is useful and what is outside the scope.</p></div></li><li><div><h3>Build and review</h3><p>Review the work as it develops. Check it against your real workflow before agreeing the next step.</p></div></li><li><div><h3>Prepare for handover</h3><p>Test the agreed scope, explain how it works and agree ownership, hosting and any support before launch.</p></div></li></ol></div></section>
 <section class="band soft anchor" id="why-neuronest" aria-labelledby="why-title"><div class="wrap"><div class="section-top"><h2 id="why-title">Useful comes before complicated.</h2><p>The aim is something you can understand, review and use. An AI feature only belongs in the project if it helps with the job.</p></div><div class="reasons"><article class="reason"><h3>Start with the business</h3><p>Focus on how customers reach you and how work gets done, before choosing tools.</p></article><article class="reason"><h3>Make the scope visible</h3><p>Agree what is included, what is excluded and what needs a separate decision.</p></article><article class="reason"><h3>Be clear about limits</h3><p>Label concepts and work in development honestly. Discuss security, delivery and support before real use.</p></article></div></div></section>
 <section class="band dark anchor" id="guides" aria-labelledby="guides-title"><div class="wrap guides-layout"><div><h2 id="guides-title">Practical questions.<br>Plain answers.</h2><p class="guide-state">Practical business guides are being independently reviewed before publication.</p></div><div><ul class="guide-topics"><li>How do you know if stock is going missing?</li><li>Why do profitable-looking shops run out of cash?</li><li>How do you run your shop while you’re away?</li></ul><p class="guide-state">New guides will appear here only after editorial approval.</p><!-- M3: link only to reviewed, approved guides. --></div></div></section>
