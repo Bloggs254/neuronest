@@ -19,10 +19,12 @@ test('M1 section order, anchors and five service URLs remain explicit in static 
   assert.equal([...html.matchAll(/<h1\b/g)].length, 1);
   for (const slug of ['websites','marketing','ai-assistants','automation','business-systems']) assert.ok(html.includes(`href="services/${slug}.html"`));
 });
-test('GitHub Pages inquiry form is visible but disabled and cannot deliver', () => {
-  assert.match(html, /<form class="inquiry-form"/);
-  assert.match(html, /<fieldset disabled>/);
-  assert.match(html, /Enquiries are not open yet/);
+test('contact section publishes the approved address and the enquiry form is held back', () => {
+  assert.doesNotMatch(html, /<form class="inquiry-form"/);
+  assert.doesNotMatch(html, /Enquiries are not open yet/);
+  assert.doesNotMatch(html, /privacy and data-handling review/);
+  assert.match(html, /mailto:hello@neuronest\.co\.ke/);
+  assert.ok(existsSync(new URL('../src/partials/contact-form.html', import.meta.url)), 'held-back form implementation must stay in the repository');
   assert.doesNotMatch(html, /wa\.me|tel:|feedback\.js|app\.js|gsap|art-motion|nest-sculpture|data-service=|\?service=/i);
   for (const m of html.matchAll(/mailto:([^"?]+)/gi)) assert.equal(m[1].toLowerCase(), 'hello@neuronest.co.ke', 'unapproved contact address');
   assert.match(html, /connect-src 'none'/);
