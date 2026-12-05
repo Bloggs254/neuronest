@@ -513,7 +513,7 @@ test('the deployed version id comes from the API, not from action outputs that d
   assert.ok(!raw.includes('outputs.deployment-id'), 'wrangler-action has no deployment-id output');
   assert.ok(!raw.includes('outputs.command-stdout'), 'the output is called command-output');
   assert.ok(raw.includes('/workers/scripts/$NEURONEST_WORKER/versions'), 'read versions from the API');
-  assert.ok(raw.includes('did not take effect'), 'a deploy that leaves the old version must fail');
+  assert.ok(raw.includes('created no new Worker version'), 'a deploy that leaves the old version must fail');
 });
 
 test('verification retries before it fails, without weakening the checks', () => {
@@ -536,4 +536,25 @@ test('the deployed version is tied to this run, not merely the newest one', () =
   assert.ok(raw.includes('workers/tag'), 'identify by the tag wrangler was given');
   assert.ok(raw.includes('refusing to guess which one is ours'), 'multiple new versions must fail closed');
   assert.ok(raw.includes('created no new Worker version'), 'a no-op deploy must fail');
+});
+
+test('the version-identification block behaves correctly in every case (extracted shell)', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const script = resolve(root, 'ops', 'tests', 'deploy_capture_scenarios.py');
+  let r = spawnSync('python3', [script], { encoding: 'utf8', timeout: 120000 });
+  if (r.error && r.error.code === 'ENOENT') r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
+  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  assert.equal(r.status, 0, `capture scenarios failed: ${out.slice(-600)}`);
+  assert.match(out, /6\/6 capture scenarios passed/);
+});
+
+test('review round 2: API failures, rollback scope and propagation tolerance', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(/curl -sS --fail/.test(raw), 'version API calls must fail on HTTP errors, not read as an empty list');
+  assert.ok(raw.includes("(.success == true)"), 'the API payload must be asserted successful');
+  assert.ok(/steps\.version\.outcome == 'failure'/.test(raw), 'a capture failure after a successful deploy must still roll back');
+  assert.ok(/for attempt in 1 2 3/.test(raw.split('Verify recovery after rollback')[1] || ''), 'recovery verification must also retry');
+  assert.ok(!/--message "release /.test(raw), 'space-free wrangler messages only');
+  assert.equal((raw.match(/sort_by\(\.created_at\)/g) || []).length >= 2, true, 'repo-level artifact lookups must sort by created_at');
+  assert.ok(raw.includes('version_confirmed'), 'the ledger must state whether the version was confirmed');
 });

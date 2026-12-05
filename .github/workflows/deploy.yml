@@ -79,7 +79,7 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p .ledger
-          RUN_ID="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=last-known-good&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
+          RUN_ID="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=last-known-good&per_page=20" --jq '(.artifacts | sort_by(.created_at) | last | .workflow_run.id) // empty' 2>/dev/null || true)"
           PREV=""
           if [ -n "$RUN_ID" ]; then
             gh run download "$RUN_ID" --name last-known-good --dir .ledger/lkg >/dev/null 2>&1 || true
@@ -146,7 +146,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$CF_API/accounts/$ACCOUNT/workers/scripts/$NEURONEST_WORKER/versions?per_page=50"             | jq -r '(.result // [])[].id' | sort > "$RUNNER_TEMP/versions-before.txt"
+          BEFORE_JSON="$(curl -sS --fail -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$CF_API/accounts/$ACCOUNT/workers/scripts/$NEURONEST_WORKER/versions?per_page=50")"
+          printf '%s' "$BEFORE_JSON" | jq -e '(.success == true)' >/dev/null             || { echo "::error::Could not read Worker versions before the deploy; refusing to deploy blind."; exit 1; }
+          printf '%s' "$BEFORE_JSON" | jq -r '(.result // [])[].id' | sort > "$RUNNER_TEMP/versions-before.txt"
           echo "versions before this release: $(wc -l < "$RUNNER_TEMP/versions-before.txt")"
 
       - name: Deploy with wrangler
@@ -156,7 +158,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.171.0"  # pinned: verified to accept account-owned (cfat_) tokens
-          command: deploy --tag "${{ github.event.workflow_run.head_sha }}" --message "release ${{ github.event.workflow_run.head_sha }}"
+          command: deploy --tag "${{ github.event.workflow_run.head_sha }}" --message release-${{ github.event.workflow_run.head_sha }}
 
       - name: Capture the deployed version id
         id: version
@@ -167,37 +169,33 @@ jobs:
           PREVIOUS_GOOD: ${{ steps.previous.outputs.previous_good }}
         run: |
           set -euo pipefail
-          # A version is ours only if we can tie it to this run. Two independent proofs:
-          # the tag wrangler was given (the commit SHA), and the set difference against
-          # the snapshot taken before the deploy. "Newest by created_on" is never enough,
-          # because a concurrent deploy could create something newer.
+          # A version is ours only if it is BOTH tagged with this commit AND created by
+          # this run (absent from the pre-deploy snapshot), and only if exactly one
+          # version satisfies both. Recency alone proves nothing, and a re-deploy of the
+          # same commit produces a second version with the same tag -- that must fail
+          # closed rather than pick one at random.
           SHA="${{ github.event.workflow_run.head_sha }}"
-          LIST="$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$CF_API/accounts/$ACCOUNT/workers/scripts/$NEURONEST_WORKER/versions?per_page=50")"
-          TAGGED="$(printf '%s' "$LIST" | jq -r --arg sha "$SHA" '
-            (.result // []) | map(select((.annotations["workers/tag"] // "") == $sha)) | .[0].id // empty')"
-          AFTER="$(printf '%s' "$LIST" | jq -r '(.result // [])[].id' | sort)"
-          printf '%s' "$AFTER" > "$RUNNER_TEMP/versions-after.txt"
-          NEW="$(comm -13 "$RUNNER_TEMP/versions-before.txt" "$RUNNER_TEMP/versions-after.txt" | head -n 5 || true)"
-          NEW_COUNT="$(printf '%s' "$NEW" | grep -c . || true)"
-          if [ -n "$TAGGED" ]; then
-            VID="$TAGGED"
-            echo "version identified by tag $SHA"
-          elif [ "$NEW_COUNT" = "1" ]; then
-            VID="$NEW"
-            echo "version identified by set difference"
+          LIST="$(curl -sS --fail -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$CF_API/accounts/$ACCOUNT/workers/scripts/$NEURONEST_WORKER/versions?per_page=50")"
+          printf '%s' "$LIST" | jq -e '(.success == true)' >/dev/null             || { echo "::error::Version list unavailable after the deploy; the deployed version cannot be confirmed."; exit 1; }
+          printf '%s' "$LIST" | jq -r --arg sha "$SHA"             '(.result // []) | map(select((.annotations["workers/tag"] // "") == $sha)) | .[].id'             | sort > "$RUNNER_TEMP/versions-tagged.txt"
+          printf '%s' "$LIST" | jq -r '(.result // [])[].id' | sort > "$RUNNER_TEMP/versions-after.txt"
+          comm -13 "$RUNNER_TEMP/versions-before.txt" "$RUNNER_TEMP/versions-after.txt" > "$RUNNER_TEMP/versions-new.txt" || true
+          comm -12 "$RUNNER_TEMP/versions-tagged.txt" "$RUNNER_TEMP/versions-new.txt" > "$RUNNER_TEMP/versions-mine.txt" || true
+          TAGGED_COUNT="$(grep -c . "$RUNNER_TEMP/versions-tagged.txt" || true)"
+          NEW_COUNT="$(grep -c . "$RUNNER_TEMP/versions-new.txt" || true)"
+          MINE_COUNT="$(grep -c . "$RUNNER_TEMP/versions-mine.txt" || true)"
+          echo "versions: tagged=$TAGGED_COUNT new=$NEW_COUNT tagged-and-new=$MINE_COUNT"
+          if [ "$MINE_COUNT" = "1" ]; then
+            VID="$(cat "$RUNNER_TEMP/versions-mine.txt")"
+            echo "version identified by tag + set difference"
+          elif [ "$MINE_COUNT" = "0" ] && [ "$NEW_COUNT" = "1" ] && [ "$TAGGED_COUNT" = "0" ]; then
+            VID="$(cat "$RUNNER_TEMP/versions-new.txt")"
+            echo "version identified by set difference (no tag annotation returned by the API)"
           elif [ "$NEW_COUNT" = "0" ]; then
             echo "::error::Deploy reported success but created no new Worker version."
             exit 1
           else
-            echo "::error::$NEW_COUNT new versions appeared during this deploy; refusing to guess which one is ours."
-            exit 1
-          fi
-          if [ -z "$VID" ]; then
-            echo "::error::Deployed, but the resulting Worker version id could not be determined."
-            exit 1
-          fi
-          if [ "$VID" = "$PREVIOUS_GOOD" ]; then
-            echo "::error::Newest version $VID is still the previous last-known-good: the deploy did not take effect."
+            echo "::error::$NEW_COUNT new version(s), $MINE_COUNT attributable to this run; refusing to guess which one is ours."
             exit 1
           fi
           echo "version_id=$VID" >> "$GITHUB_OUTPUT"
@@ -241,13 +239,13 @@ jobs:
 
       - name: Roll back immediately if verification failed
         id: rollback
-        if: ${{ steps.verify.outcome == 'failure' && steps.previous.outputs.previous_good != '' }}
+        if: ${{ steps.deploy.outcome == 'success' && (steps.verify.outcome == 'failure' || steps.version.outcome == 'failure') && steps.previous.outputs.previous_good != '' }}
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.171.0"  # pinned: verified to accept account-owned (cfat_) tokens
-          command: rollback ${{ steps.previous.outputs.previous_good }} --yes
+          command: rollback ${{ steps.previous.outputs.previous_good }} --yes --message rollback-${{ github.event.workflow_run.head_sha }}
 
       - name: Verify recovery after rollback
         id: recovery
@@ -256,8 +254,18 @@ jobs:
         env:
           NEURONEST_BASE_URL: ${{ env.PRODUCTION_URL }}
         run: |
+          # Same tolerance as the main verification: a rollback also has to propagate.
           sleep 20
-          python3 scripts/post-release-verify.py --output "$RUNNER_TEMP/recovery-results.json"
+          for attempt in 1 2 3; do
+            if python3 scripts/post-release-verify.py --output "$RUNNER_TEMP/recovery-results.json"; then
+              echo "recovery verified on attempt $attempt"
+              exit 0
+            fi
+            echo "recovery attempt $attempt failed; retrying in 20s"
+            sleep 20
+          done
+          echo "::error::Recovery did not verify after three attempts."
+          exit 1
 
       - name: Record the audit line and the rollback pointer
         if: ${{ always() }}
@@ -271,6 +279,7 @@ jobs:
           TEST_RESULT: pass
           VERIFY_RESULT: ${{ steps.verify.outcome == 'success' && 'pass' || (steps.verify.outcome == 'failure' && 'fail' || 'not-run') }}
           DEPLOYED: ${{ steps.deploy.outcome == 'success' && 'yes' || 'no' }}
+          VERSION_CONFIRMED: ${{ steps.version.outcome == 'success' && 'yes' || 'no' }}
           PREV_GOOD: ${{ steps.previous.outputs.previous_good }}
           ROLLED_BACK_TO: ${{ steps.rollback.outcome == 'success' && steps.previous.outputs.previous_good || '' }}
           RECOVERY_RESULT: ${{ steps.recovery.outcome == 'success' && 'pass' || (steps.rollback.outcome == 'success' && 'fail' || 'not-attempted') }}
@@ -279,7 +288,7 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p .ledger
-          HIST_RUN="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=deploy-history&per_page=1" --jq '.artifacts[0].workflow_run.id // empty' 2>/dev/null || true)"
+          HIST_RUN="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=deploy-history&per_page=20" --jq '(.artifacts | sort_by(.created_at) | last | .workflow_run.id) // empty' 2>/dev/null || true)"
           if [ -n "$HIST_RUN" ]; then
             if ! gh run download "$HIST_RUN" --name deploy-history --dir .ledger/hist >/dev/null 2>&1; then
               echo "::error::A previous deploy-history artifact exists (run $HIST_RUN) but could not be downloaded."
@@ -306,6 +315,7 @@ jobs:
               "test_result": os.environ["TEST_RESULT"],
               "verify_result": os.environ["VERIFY_RESULT"],
               "deployment_attempted": os.environ.get("DEPLOYED", "unknown"),
+              "version_confirmed": os.environ.get("VERSION_CONFIRMED", "unknown"),
               "triggered_by": os.environ["TRIGGERED_BY"],
               "approved_by": os.environ["APPROVED_BY"],
               "approval_state": os.environ["APPROVAL_STATE"],
@@ -363,7 +373,7 @@ jobs:
           retention-days: 90
 
       - name: Fail the run if production did not verify
-        if: ${{ steps.verify.outcome == 'failure' }}
+        if: ${{ steps.verify.outcome == 'failure' || steps.version.outcome == 'failure' }}
         run: |
           if [ "${{ steps.rollback.outcome }}" = "success" ]; then
             echo "::error::Verification failed for version ${{ steps.version.outputs.version_id }}. Rolled back to ${{ steps.previous.outputs.previous_good }}; recovery verification: ${{ steps.recovery.outcome }}."
