@@ -25,6 +25,7 @@ permissions:
 
 env:
   PRODUCTION_URL: https://neuronest.co.ke
+  NEURONEST_WORKER: neuronest
 
 jobs:
   deploy:
@@ -124,7 +125,14 @@ jobs:
             echo "::error::Refusing to deploy a build this run did not produce."
             exit 1
           fi
-          gh run download "$CI_RUN" --name "dist-$SHA" --dir dist
+          # Extract beside the tree and swap it in: `gh run download --dir dist` fails
+          # when the checked-out repository already contains those files.
+          rm -rf "$RUNNER_TEMP/artifact"
+          mkdir -p "$RUNNER_TEMP/artifact"
+          gh run download "$CI_RUN" --name "dist-$SHA" --dir "$RUNNER_TEMP/artifact"
+          rm -rf dist
+          mv "$RUNNER_TEMP/artifact" dist
+          test -f dist/index.html || { echo "::error::Extracted artifact has no index.html"; exit 1; }
           echo "Artifact for $SHA taken from CI run $CI_RUN; deploying exactly what CI built and tested."
 
       - name: Assert the artifact still carries its deploy config
@@ -141,14 +149,25 @@ jobs:
 
       - name: Capture the deployed version id
         id: version
+        env:
+          CF_API: https://api.cloudflare.com/client/v4
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PREVIOUS_GOOD: ${{ steps.previous.outputs.previous_good }}
         run: |
           set -euo pipefail
-          VID="${{ steps.deploy.outputs.deployment-id }}"
+          # wrangler-action exposes command-output / deployment-url, not a version id,
+          # so read it from the API: newest version of this Worker after the deploy.
+          VID="$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$CF_API/accounts/$ACCOUNT/workers/scripts/$NEURONEST_WORKER/versions?per_page=25"             | jq -r '(.result // []) | sort_by(.created_on) | last | .id // empty')"
           if [ -z "$VID" ]; then
-            VID="$(printf '%s' "${{ steps.deploy.outputs.command-stdout }}" | grep -oiE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | tail -n1)"
+            VID="$(printf '%s' "${{ steps.deploy.outputs.command-output }}" | grep -oiE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | tail -n1 || true)"
           fi
           if [ -z "$VID" ]; then
-            echo "::error::Could not determine the deployed version id from wrangler output."
+            echo "::error::Deployed, but the resulting Worker version id could not be determined."
+            exit 1
+          fi
+          if [ "$VID" = "$PREVIOUS_GOOD" ]; then
+            echo "::error::Newest version $VID is still the previous last-known-good: the deploy did not take effect."
             exit 1
           fi
           echo "version_id=$VID" >> "$GITHUB_OUTPUT"
@@ -160,9 +179,21 @@ jobs:
         env:
           NEURONEST_BASE_URL: ${{ env.PRODUCTION_URL }}
         run: |
+          # A fresh deployment can trail at the edge for a few seconds, so the verifier
+          # gets three attempts; only the last one decides, and the loop never hides a
+          # genuine failure (it re-runs the same checks, it does not weaken them).
           set +e
-          python3 scripts/post-release-verify.py --output "$RUNNER_TEMP/verify-results.json"
-          rc=$?
+          rc=1
+          for attempt in 1 2 3; do
+            python3 scripts/post-release-verify.py --output "$RUNNER_TEMP/verify-results.json"
+            rc=$?
+            if [ "$rc" -eq 0 ]; then
+              echo "verification passed on attempt $attempt"
+              break
+            fi
+            echo "verification attempt $attempt failed; retrying in 20s"
+            sleep 20
+          done
           set -e
           python3 - <<'PY'
           import json, os
@@ -208,7 +239,8 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           TRIGGERED_BY: ${{ github.event.workflow_run.actor.login }}
           TEST_RESULT: pass
-          VERIFY_RESULT: ${{ steps.verify.outcome == 'success' && 'pass' || 'fail' }}
+          VERIFY_RESULT: ${{ steps.verify.outcome == 'success' && 'pass' || (steps.verify.outcome == 'failure' && 'fail' || 'not-run') }}
+          DEPLOYED: ${{ steps.deploy.outcome == 'success' && 'yes' || 'no' }}
           PREV_GOOD: ${{ steps.previous.outputs.previous_good }}
           ROLLED_BACK_TO: ${{ steps.rollback.outcome == 'success' && steps.previous.outputs.previous_good || '' }}
           RECOVERY_RESULT: ${{ steps.recovery.outcome == 'success' && 'pass' || (steps.rollback.outcome == 'success' && 'fail' || 'not-attempted') }}
@@ -243,6 +275,7 @@ jobs:
               "version_id": os.environ["VERSION_ID"],
               "test_result": os.environ["TEST_RESULT"],
               "verify_result": os.environ["VERIFY_RESULT"],
+              "deployment_attempted": os.environ.get("DEPLOYED", "unknown"),
               "triggered_by": os.environ["TRIGGERED_BY"],
               "approved_by": os.environ["APPROVED_BY"],
               "approval_state": os.environ["APPROVAL_STATE"],

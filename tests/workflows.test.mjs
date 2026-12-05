@@ -495,3 +495,35 @@ test('the account identifier is a secret in every workflow, never a variable', (
     assert.ok(raw.includes('secrets.CLOUDFLARE_ACCOUNT_ID'), `${file} must read the account id from the environment secret`);
   }
 });
+
+// --- deploy path corrections after the first live release ---
+
+test('the dist artifact is extracted beside the tree and swapped in', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const downloads = raw.split(String.fromCharCode(10))
+    .filter((l) => l.includes('gh run download') && !l.trim().startsWith('#'));
+  assert.ok(downloads.every((l) => !l.includes('--dir dist')), 'must not extract straight into dist: existing files break it');
+  assert.ok(raw.includes('$RUNNER_TEMP/artifact'), 'extract to a temporary directory first');
+  assert.ok(raw.includes('rm -rf dist') && raw.includes('mv "$RUNNER_TEMP/artifact" dist'), 'replace dist with the artifact');
+  assert.ok(raw.includes('no index.html'), 'assert the artifact actually contains the site');
+});
+
+test('the deployed version id comes from the API, not from action outputs that do not exist', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(!raw.includes('outputs.deployment-id'), 'wrangler-action has no deployment-id output');
+  assert.ok(!raw.includes('outputs.command-stdout'), 'the output is called command-output');
+  assert.ok(raw.includes('/workers/scripts/$NEURONEST_WORKER/versions'), 'read versions from the API');
+  assert.ok(raw.includes('did not take effect'), 'a deploy that leaves the old version must fail');
+});
+
+test('verification retries before it fails, without weakening the checks', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(/for attempt in 1 2 3/.test(raw), 'three attempts for edge propagation');
+  assert.ok(raw.includes('retrying in 20s'), 'with a pause between attempts');
+});
+
+test('the ledger distinguishes "verification never ran" from "verification failed"', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(raw.includes("'not-run'"), 'a skipped verification must not be recorded as a failure');
+  assert.ok(raw.includes('deployment_attempted'), 'the ledger must state whether a deploy was attempted');
+});
