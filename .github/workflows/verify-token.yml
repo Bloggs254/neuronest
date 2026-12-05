@@ -6,7 +6,11 @@
 # It cannot deploy, roll back, change DNS or modify a Worker: every call is a GET,
 # and the only wrangler commands are read-only ones. It is manually triggered and
 # declares `environment: production`, so nothing runs until the owner approves the
-# run and the secret is exposed only to this approved job.
+# run and the secrets are exposed only to this approved job.
+#
+# Both the token and the account identifier come from environment secrets, so
+# GitHub masks them everywhere in the log. There is no add-mask step: a masking
+# command has to echo its argument, which is how the identifier leaked once.
 
 name: Verify token
 
@@ -29,12 +33,6 @@ jobs:
       name: production
       url: https://neuronest.co.ke
     steps:
-      - name: Mask the credential before anything runs
-        run: |
-          echo "::add-mask::${{ secrets.CLOUDFLARE_API_TOKEN }}"
-          echo "::add-mask::${{ vars.CLOUDFLARE_ACCOUNT_ID }}"
-          echo "Credential and account identifier masked. Neither is printed by this workflow."
-
       - name: Check out the verification script
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -45,7 +43,7 @@ jobs:
         continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           # Raw output goes to a file only. It is never streamed to the log, so a
           # credential cannot reach the run log before the report is sanitised.
@@ -56,7 +54,7 @@ jobs:
         continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
           set -o pipefail

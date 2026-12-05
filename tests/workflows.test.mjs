@@ -216,7 +216,7 @@ test('deploy job serialises production deploys and never cancels them', () => {
 });
 
 test('no hardcoded secrets or unapproved secret references', () => {
-  const approved = new Set(['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_PREVIEW_API_TOKEN', 'GITHUB_TOKEN']);
+  const approved = new Set(['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_PREVIEW_API_TOKEN', 'GITHUB_TOKEN']);
   const secretPatterns = [
     /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
     /\bgh[pousr]_[A-Za-z0-9]{30,}\b/,
@@ -382,7 +382,8 @@ test('verify-token.yml is manual, environment-gated and read-only', () => {
 
 test('verify-token.yml masks the credential, sanitises the report and fails closed', () => {
   const raw = readFileSync(resolve(workflowsDir, 'verify-token.yml'), 'utf8');
-  assert.ok(raw.includes('add-mask'), 'the credential must be masked before anything runs');
+  assert.ok(!raw.includes('::add-mask::'), 'no masking command: it echoes its argument and leaks the value');
+  assert.ok(raw.includes('secrets.CLOUDFLARE_ACCOUNT_ID'), 'the account identifier must come from an environment secret');
   assert.ok(raw.includes('REDACTED'), 'the report must redact credential-shaped strings');
   assert.ok(/Fail closed/.test(raw), 'a failed check must fail the run');
   assert.ok(raw.includes('mbote-supply-system') && raw.includes('mbote-supply-demo'),
@@ -482,4 +483,15 @@ test('the sanitised report strips e-mail addresses as well as tokens', () => {
   const raw = readFileSync(resolve(workflowsDir, 'verify-token.yml'), 'utf8');
   assert.ok(/@\[\\w\\-\]\+/.test(raw) || raw.includes('e-mail address'), 'redactor must strip e-mail addresses');
   assert.ok(raw.includes('REDACTED'), 'redaction marker must be present');
+});
+
+test('the account identifier is a secret in every workflow, never a variable', () => {
+  for (const file of ['ci.yml', 'deploy.yml', 'rollback.yml', 'verify-token.yml', 'preview.yml']) {
+    const raw = readFileSync(resolve(workflowsDir, file), 'utf8');
+    assert.ok(!raw.includes('vars.CLOUDFLARE_ACCOUNT_ID'), `${file} still reads the account id from a variable`);
+  }
+  for (const file of ['deploy.yml', 'rollback.yml', 'verify-token.yml']) {
+    const raw = readFileSync(resolve(workflowsDir, file), 'utf8');
+    assert.ok(raw.includes('secrets.CLOUDFLARE_ACCOUNT_ID'), `${file} must read the account id from the environment secret`);
+  }
 });
