@@ -427,7 +427,12 @@ test('the deployed artifact must come from the CI run that armed the deploy', ()
   const raw = readFileSync(resolve(workflowsDir, 'deploy-target.yml'), 'utf8');
   assert.ok(raw.includes('actions/runs/$CI_RUN/artifacts'), 'artifact lookup must be scoped to the triggering run');
   assert.ok(raw.includes('FOUND_RUN') && raw.includes('FOUND_SHA'), 'artifact provenance must be asserted');
-  assert.ok(!raw.includes('actions/artifacts?name=dist-'), 'must not search artifacts repo-wide by name');
+  // A repo-wide search is allowed only for a manual release, and only filtered by commit.
+  const repoWide = raw.includes('actions/artifacts?name=dist-');
+  if (repoWide) {
+    assert.ok(raw.includes('if [ -z "$CI_RUN" ]; then'), 'repo-wide lookup only when no CI run was passed');
+    assert.ok(raw.includes('select(.workflow_run.head_sha == '), 'and it must filter by the exact commit');
+  }
 });
 
 test('the audit ledger cannot silently reset', () => {
@@ -537,7 +542,7 @@ test('the ledger distinguishes "verification never ran" from "verification faile
 test('the deployed version is tied to this run, not merely the newest one', () => {
   const raw = readFileSync(resolve(workflowsDir, 'deploy-target.yml'), 'utf8');
   const mod = readFileSync(resolve(root, 'ops', 'deploy_versions.py'), 'utf8');
-  assert.ok(/command: deploy --tag/.test(raw), 'the deploy must tag the version with the commit');
+  assert.ok(/command: deploy --name "[^"]*" --tag "\$\{\{ inputs\.sha \}\}"/.test(raw) || raw.includes('--tag "${{ inputs.sha }}"'), 'the deploy must tag the version with the commit');
   assert.ok(raw.includes('versions-before.txt'), 'snapshot versions before deploying');
   assert.ok(raw.includes('--sha "$SHA"'), 'identification must key on the commit');
   assert.ok(mod.includes('ambiguous'), 'duplicate candidates must be refused');
@@ -582,4 +587,34 @@ test('staging is isolated, read-only and separately activated', () => {
   const deployLines = raw.split(String.fromCharCode(10)).filter((l) => l.includes('wrangler') && l.includes(' deploy'));
   assert.equal(deployLines.length, 0, 'the staging check must not deploy');
   assert.ok(raw.includes('deploy_versions.py check'), 'it must prove the real read path parses');
+});
+
+test('the deploy command names its Worker, so the config file cannot choose the target', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy-target.yml'), 'utf8');
+  const cfg = readFileSync(resolve(root, 'wrangler.jsonc'), 'utf8');
+  assert.match(cfg, /"name":\s*"neuronest"/, 'the config still hardcodes the production Worker');
+  const cmd = raw.split(String.fromCharCode(10)).find((l) => l.includes('command: deploy'));
+  assert.ok(cmd, 'a deploy command exists');
+  assert.ok(cmd.includes('--name "${{ inputs.worker_name }}"'), 'the Worker must come from the caller, not wrangler.jsonc');
+});
+
+test('a manual release resolves its CI run instead of calling the API with an empty id', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy-target.yml'), 'utf8');
+  assert.ok(raw.includes('if [ -z "$CI_RUN" ]; then'), 'empty run id must take the resolve path');
+  assert.ok(raw.includes('workflow_run.head_sha == '), 'the run is filtered by commit, not taken by recency');
+});
+
+test('an unresolvable environment credential fails before anything is deployed', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy-target.yml'), 'utf8');
+  const assertStep = raw.indexOf('Assert the environment credential resolved');
+  const deployStep = raw.indexOf('Deploy with wrangler');
+  assert.ok(assertStep > 0 && assertStep < deployStep, 'the assertion runs before the deploy');
+  assert.ok(raw.slice(assertStep, assertStep + 900).includes('did not provide'), 'it names the missing secret');
+});
+
+test('a manual rollback serialises with production releases', () => {
+  const deploy = readFileSync(resolve(workflowsDir, 'deploy-target.yml'), 'utf8');
+  const rollback = readFileSync(resolve(workflowsDir, 'rollback.yml'), 'utf8');
+  assert.ok(deploy.includes('group: deploy-${{ inputs.target_environment }}'));
+  assert.ok(rollback.includes('group: deploy-production'), 'same queue as the production deploy');
 });

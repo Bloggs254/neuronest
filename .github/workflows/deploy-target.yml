@@ -88,6 +88,23 @@ jobs:
           echo "::error::Simulated failures are only allowed against staging. Nothing was deployed."
           exit 1
 
+      - name: Assert the environment credential resolved
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # An environment secret that is not visible to this workflow resolves to an
+          # empty string with no error, which would surface later as an opaque 401. Fail
+          # here instead, before anything is read or written.
+          missing=""
+          [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || missing="CLOUDFLARE_API_TOKEN"
+          [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Environment '${{ inputs.target_environment }}' did not provide: $missing. Nothing was deployed."
+            exit 1
+          fi
+          echo "Credential present for environment ${{ inputs.target_environment }}."
+
       - name: Confirm the environment approval is recorded
         id: approval
         env:
@@ -161,6 +178,17 @@ jobs:
           SHA="${{ inputs.sha }}"
           CI_RUN="${{ inputs.ci_run_id }}"
           REPO="${{ github.repository }}"
+          if [ -z "$CI_RUN" ]; then
+            # A manual release has no arming CI run: find the run that built this commit.
+            # Filter by head_sha in the API call, not after it, so a stale artifact for a
+            # different commit can never be picked.
+            CI_RUN="$(gh api "repos/$REPO/actions/artifacts?name=dist-$SHA$ARTIFACT_SUFFIX&per_page=50"               --jq '[.artifacts[] | select(.workflow_run.head_sha == "'"$SHA"'")] | sort_by(.created_at) | last | .workflow_run.id // empty')"
+            if [ -z "$CI_RUN" ]; then
+              echo "::error::No 'dist-$SHA$ARTIFACT_SUFFIX' artifact was built for $SHA; run CI for this commit first."
+              exit 1
+            fi
+            echo "::notice::Manual release: using the artifact from CI run $CI_RUN for $SHA"
+          fi
           # Provenance: the artifact must belong to THIS CI run for THIS commit.
           ARTIFACT="$(gh api "repos/$REPO/actions/runs/$CI_RUN/artifacts?name=dist-$SHA$ARTIFACT_SUFFIX&per_page=1")"
           FOUND_SHA="$(printf '%s' "$ARTIFACT" | jq -r '.artifacts[0].workflow_run.head_sha // empty')"
@@ -210,7 +238,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.171.0"  # pinned: verified to accept account-owned (cfat_) tokens
-          command: deploy --tag "${{ inputs.sha }}" --message release-${{ inputs.sha }}
+          command: deploy --name "${{ inputs.worker_name }}" --tag "${{ inputs.sha }}" --message release-${{ inputs.sha }}
 
       - name: Capture the deployed version id
         id: version
