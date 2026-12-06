@@ -1,0 +1,62 @@
+# Deploy staging - the rehearsal target. Same composite action as production, different
+# worker, environment, credential, ledger and pointer. It cannot reach neuronest.co.ke
+# and cannot read the production secret: this job declares `staging`, and that
+# environment holds only the staging token.
+#
+# Activation: STAGING_ENABLED must be exactly 'true'. Independent of DEPLOY_ENABLED.
+
+name: Deploy staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      simulation:
+        description: "Rehearsal: none | fail-verify | uncertain | bad-shape"
+        required: false
+        default: none
+        type: choice
+        options: [none, fail-verify, uncertain, bad-shape]
+      sha:
+        description: "Commit to release (defaults to the commit the run starts from)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  staging:
+    name: Staging release
+    if: ${{ vars.STAGING_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: staging
+      url: https://neuronest-staging.wambuguj001.workers.dev
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check out the commit to rehearse
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.sha != '' && inputs.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Release
+        uses: ./.github/actions/release
+        with:
+          worker_name: neuronest-staging
+          base_url: https://neuronest-staging.wambuguj001.workers.dev
+          target_environment: staging
+          sha: ${{ inputs.sha != '' && inputs.sha || github.sha }}
+          ci_run_id: ""
+          ledger_suffix: "-staging"
+          artifact_suffix: ""
+          seed_pointer: ops/last-known-good-staging.json
+          simulation: ${{ inputs.simulation }}

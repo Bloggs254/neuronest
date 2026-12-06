@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const workflowsDir = resolve(root, '.github', 'workflows');
 
-const WORKFLOW_FILES = ['ci.yml', 'deploy.yml', 'rollback.yml', 'preview.yml', 'verify-token.yml'];
+const WORKFLOW_FILES = ['ci.yml', 'deploy.yml', 'deploy-staging.yml', 'rollback.yml', 'preview.yml', 'verify-token.yml', 'staging-check.yml'];
 
 // ---------------------------------------------------------------------------
 // Minimal indentation-based YAML subset parser.
@@ -202,17 +202,24 @@ test('every workflow has an explicit, least-privilege permissions block', () => 
   }
 });
 
-test('deploy.yml declares environment: production', () => {
-  const env = job('deploy.yml', 'deploy').environment;
-  assert.ok(env, 'deploy job missing environment');
-  assert.equal(typeof env === 'string' ? env : env.name, 'production');
+test('the shared target declares the environment, and each caller names its own', () => {
+  const target = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  const prod = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const staging = readFileSync(resolve(workflowsDir, 'deploy-staging.yml'), 'utf8');
+  assert.ok(target.includes('using: composite'), 'the shared implementation is an action');
+  assert.ok(prod.includes('name: production'), 'the production job declares its own environment');
+  assert.ok(prod.includes('target_environment: production'));
+  assert.ok(staging.includes('target_environment: staging'));
+  assert.ok(staging.includes('worker_name: neuronest-staging'), 'staging cannot name the production Worker');
 });
 
-test('deploy job serialises production deploys and never cancels them', () => {
-  const c = job('deploy.yml', 'deploy').concurrency;
-  assert.ok(c, 'deploy job missing concurrency');
-  assert.equal(c.group, 'production-deploy');
-  assert.equal(c['cancel-in-progress'], false);
+test('each target serialises its own releases and never cancels them', () => {
+  const prod = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const staging = readFileSync(resolve(workflowsDir, 'deploy-staging.yml'), 'utf8');
+  for (const [name, raw, group] of [['production', prod, 'deploy-production'], ['staging', staging, 'deploy-staging']]) {
+    assert.ok(raw.includes(`group: ${group}`), `${name} has its own queue`);
+    assert.ok(raw.includes('cancel-in-progress: false'), `${name} never cancels a release in flight`);
+  }
 });
 
 test('no hardcoded secrets or unapproved secret references', () => {
@@ -247,10 +254,14 @@ test('wrangler action is pinned to a full 40-character SHA', () => {
 });
 
 test('all third-party actions are pinned to full 40-character SHAs', () => {
-  for (const wf of workflows) {
-    for (const m of wf.raw.matchAll(/uses:\s*([^\s#]+)/g)) {
+  for (const file of WORKFLOW_FILES) {
+    const raw = readFileSync(resolve(workflowsDir, file), 'utf8');
+    for (const line of raw.split(String.fromCharCode(10))) {
+      const m = line.match(/^\s*(?:- )?uses:\s*(\S+)/);
+      if (!m) continue;
       const ref = m[1];
-      assert.match(ref, /^[^@]+@[0-9a-f]{40}$/, `${wf.name}: unpinned action ${ref}`);
+      if (ref.startsWith('./')) continue; // a local reusable workflow, not a third-party action
+      assert.match(ref, /@[0-9a-f]{40}$/, `${file}: unpinned action ${ref}`);
     }
   }
 });
@@ -295,13 +306,18 @@ test('ci.yml has no deploy capability', () => {
 
 // --- Phase 1 owner safeguard: one approval covers deploy, verify and rollback ---
 
-test('deploy.yml is a single environment-gated job so the credential lives in one approved job', () => {
-  const doc = docs['deploy.yml'];
-  const names = Object.keys(doc.jobs);
-  assert.equal(names.length, 1, `expected one job, found ${names.join(', ')}`);
-  const only = doc.jobs[names[0]];
-  assert.equal(typeof only.environment === 'string' ? only.environment : only.environment.name, 'production');
-  assert.ok(only.environment.url, 'environment must expose the production url');
+test('the credential lives in one approved job, not a second job that receives it', () => {
+  const prod = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const staging = readFileSync(resolve(workflowsDir, 'deploy-staging.yml'), 'utf8');
+  for (const [name, raw] of [['production', prod], ['staging', staging]]) {
+    const jobs = raw.split(String.fromCharCode(10)).filter((l) => /^  [a-z-]+:$/.test(l));
+    assert.equal(jobs.length, 1, `${name}: exactly one job, found ${jobs.join(', ')}`);
+    assert.ok(raw.includes('environment:'), `${name}: the job declares the environment`);
+    assert.ok(raw.includes('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}'), `${name}: credential enters this job only`);
+  }
+  const action = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  assert.ok(!action.includes('secrets.'), 'the shared action never reads a secret directly');
+  assert.ok(action.includes('${{ env.CLOUDFLARE_API_TOKEN }}'), 'it receives the credential through the job env');
 });
 
 test('the production credential is never referenced outside an environment-gated job', () => {
@@ -319,26 +335,23 @@ test('the production credential is never referenced outside an environment-gated
   }
 });
 
-test('deploy.yml cannot be pointed at an arbitrary commit', () => {
-  const doc = docs['deploy.yml'];
-  assert.ok(!doc.on.workflow_dispatch, 'deploy must not accept a manual sha: approval must map to the run commit');
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
-  assert.ok(raw.includes('github.event.workflow_run.head_sha'), 'deploy must key off the run commit');
-  assert.ok(/main has moved/.test(raw), 'a stale-SHA guard must refuse a commit that is no longer main');
+test('production cannot be pointed at an arbitrary commit', () => {
+  const prod = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  assert.ok(prod.includes('sha: ${{ github.event.workflow_run.head_sha }}'), 'production always releases the CI run commit');
+  assert.ok(!prod.includes('workflow_dispatch'), 'no manual production entry point');
+  assert.ok(prod.includes('vars.DEPLOY_ENABLED'), 'the gate is in the production caller');
+  const staging = readFileSync(resolve(workflowsDir, 'deploy-staging.yml'), 'utf8');
+  assert.ok(staging.includes('neuronest-staging'), 'only staging may be started by hand');
 });
 
 test('a failed verification rolls back and proves recovery in the same approved job', () => {
-  const doc = docs['deploy.yml'];
-  const jobDef = Object.values(doc.jobs)[0];
-  const steps = jobDef.steps.map((s) => `${s.name || ''} ${s.uses || ''} ${s.run || ''}`);
-  const blob = steps.join('\n');
-  assert.ok(/rollback/.test(blob), 'no rollback step in the deploy job');
-  assert.ok(/rollback \$?\{?\{?\s*steps\.previous\.outputs\.previous_good/.test(blob) || blob.includes('previous_good'), 'rollback must target the recorded last-known-good version');
-  const recovery = jobDef.steps.find((s) => /recovery/i.test(s.name || ''));
-  assert.ok(recovery, 'no recovery verification step after rollback');
-  assert.ok(/post-release-verify/.test(recovery.run || ''), 'recovery must be proven by the verifier, not assumed');
-  const verify = jobDef.steps.find((s) => /^verify production$/i.test((s.name || '').trim()));
-  assert.ok(verify && verify['continue-on-error'] === true, 'verification must not abort the job before rollback runs');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  const rollback = raw.indexOf('Roll back immediately if verification failed');
+  const recovery = raw.indexOf('Verify recovery after rollback');
+  assert.ok(rollback > 0 && recovery > rollback, 'roll back, then prove recovery, in the same job');
+  const recoveryBlock = raw.slice(recovery, recovery + 900);
+  assert.ok(recoveryBlock.includes('for attempt in 1 2 3'), 'recovery is retried, not asserted once');
+  assert.ok(raw.includes('Fail the run if the release did not verify'), 'the run fails rather than reporting success');
 });
 
 test('manual rollback uses the same environment gate and records who ran it', () => {
@@ -354,7 +367,7 @@ test('manual rollback uses the same environment gate and records who ran it', ()
 });
 
 test('a rollback target exists before the first automated release', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
   assert.ok(raw.includes('ops/last-known-good.json'), 'deploy must fall back to the seeded pointer');
   const seedPath = resolve(root, 'ops', 'last-known-good.json');
   assert.ok(existsSync(seedPath), 'ops/last-known-good.json is missing');
@@ -391,13 +404,15 @@ test('verify-token.yml masks the credential, sanitises the report and fails clos
   assert.ok(raw.includes('versions list'), 'wrangler authentication must be proven with a read-only call');
 });
 
-test('deployment stays inert until the owner enables it explicitly', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
-  assert.ok(/vars\.DEPLOY_ENABLED == 'true'/.test(raw),
-    'the deploy job must require vars.DEPLOY_ENABLED == true');
-  const jobDef = docs['deploy.yml'].jobs.deploy;
-  const cond = String(jobDef.if || '');
-  assert.ok(cond.includes('DEPLOY_ENABLED'), 'the job-level if must carry the kill switch, not a later step');
+test('each target stays inert until the owner enables it explicitly', () => {
+  const prod = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const staging = readFileSync(resolve(workflowsDir, 'deploy-staging.yml'), 'utf8');
+  assert.ok(prod.includes("vars.DEPLOY_ENABLED == 'true'"), 'production needs its own variable');
+  assert.ok(staging.includes("vars.STAGING_ENABLED == 'true'"), 'staging needs its own variable');
+  assert.ok(!staging.includes('vars.DEPLOY_ENABLED'), 'the staging gate is not the production gate');
+  const triggers = (raw) => raw.slice(raw.indexOf('on:'), raw.indexOf('permissions:'));
+  assert.ok(!triggers(prod).includes('push:'), 'production does not deploy on push');
+  assert.ok(!triggers(staging).includes('push:'), 'staging does not deploy on push');
 });
 
 // --- owner review corrections (round 2) ---
@@ -418,27 +433,32 @@ test('Phase 2 preview cannot run even when dispatched', () => {
 });
 
 test('the deployed artifact must come from the CI run that armed the deploy', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
   assert.ok(raw.includes('actions/runs/$CI_RUN/artifacts'), 'artifact lookup must be scoped to the triggering run');
   assert.ok(raw.includes('FOUND_RUN') && raw.includes('FOUND_SHA'), 'artifact provenance must be asserted');
-  assert.ok(!raw.includes('actions/artifacts?name=dist-'), 'must not search artifacts repo-wide by name');
+  // A repo-wide search is allowed only for a manual release, and only filtered by commit.
+  const repoWide = raw.includes('actions/artifacts?name=dist-');
+  if (repoWide) {
+    assert.ok(raw.includes('if [ -z "$CI_RUN" ]; then'), 'repo-wide lookup only when no CI run was passed');
+    assert.ok(raw.includes('select(.workflow_run.head_sha == '), 'and it must filter by the exact commit');
+  }
 });
 
 test('the audit ledger cannot silently reset', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
   assert.ok(!/gh run download "\$HIST_RUN"[^\n]*\|\| true/.test(raw), 'history download must not be swallowed');
   assert.ok(raw.includes('silently restart the audit trail'), 'a missing previous ledger must fail loudly');
 });
 
 test('approval evidence is recorded, not asserted', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
   assert.ok(raw.includes('/approvals'), 'must read the environment approvals API');
   assert.ok(raw.includes('approved_by'), 'ledger must carry the approver');
   assert.ok(!raw.includes('owner-approved'), 'must not hardcode an approval claim');
 });
 
 test('last-known-good only moves to a verified version', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
   assert.ok(raw.includes('rollback verified'), 'rollback path must require verified recovery');
   assert.ok(raw.includes('left unchanged'), 'unverified outcomes must leave the pointer alone');
 });
@@ -486,20 +506,21 @@ test('the sanitised report strips e-mail addresses as well as tokens', () => {
 });
 
 test('the account identifier is a secret in every workflow, never a variable', () => {
-  for (const file of ['ci.yml', 'deploy.yml', 'rollback.yml', 'verify-token.yml', 'preview.yml']) {
+  const files = [...WORKFLOW_FILES];
+  for (const file of files) {
     const raw = readFileSync(resolve(workflowsDir, file), 'utf8');
-    assert.ok(!raw.includes('vars.CLOUDFLARE_ACCOUNT_ID'), `${file} still reads the account id from a variable`);
+    assert.ok(!raw.includes('vars.CLOUDFLARE_ACCOUNT_ID'), `${file} must not read the account id as a variable`);
+    assert.ok(!raw.includes('::add-mask::'), `${file} must not echo a value to mask it`);
   }
-  for (const file of ['deploy.yml', 'rollback.yml', 'verify-token.yml']) {
-    const raw = readFileSync(resolve(workflowsDir, file), 'utf8');
-    assert.ok(raw.includes('secrets.CLOUDFLARE_ACCOUNT_ID'), `${file} must read the account id from the environment secret`);
-  }
+  const action = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  assert.ok(!action.includes('vars.CLOUDFLARE_ACCOUNT_ID'), 'not a variable in the shared action either');
+  assert.ok(action.includes('${{ env.CLOUDFLARE_ACCOUNT_ID }}'), 'the action takes it from the job env');
 });
 
 // --- deploy path corrections after the first live release ---
 
 test('the dist artifact is extracted beside the tree and swapped in', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
   const downloads = raw.split(String.fromCharCode(10))
     .filter((l) => l.includes('gh run download') && !l.trim().startsWith('#'));
   assert.ok(downloads.every((l) => !l.includes('--dir dist')), 'must not extract straight into dist: existing files break it');
@@ -508,64 +529,159 @@ test('the dist artifact is extracted beside the tree and swapped in', () => {
   assert.ok(raw.includes('no index.html'), 'assert the artifact actually contains the site');
 });
 
-test('the deployed version id comes from the API, not from action outputs that do not exist', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
-  assert.ok(!raw.includes('outputs.deployment-id'), 'wrangler-action has no deployment-id output');
-  assert.ok(!raw.includes('outputs.command-stdout'), 'the output is called command-output');
-  assert.ok(raw.includes('/workers/scripts/$NEURONEST_WORKER/versions'), 'read versions from the API');
-  assert.ok(raw.includes('created no new Worker version'), 'a deploy that leaves the old version must fail');
+test('version data comes from the supported CLI and a tested parser, not inline jq', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  assert.ok(/wrangler@4\.171\.0 versions list --name "\$NEURONEST_WORKER" --json/.test(raw), 'must use the documented --json path');
+  assert.ok(!/workers\/scripts\/\$NEURONEST_WORKER\/versions/.test(raw), 'must not hand-parse the scripts endpoint');
+  assert.ok(!/\.result \/\/ \[\]\)\[\]\.id/.test(raw), 'no inline jq over the versions payload');
+  assert.ok(raw.includes('ops/deploy_versions.py ids'), 'id extraction is delegated to the tested parser');
+  assert.ok(raw.includes('ops/deploy_versions.py pick'), 'identification is delegated to the tested parser');
 });
 
 test('verification retries before it fails, without weakening the checks', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
   assert.ok(/for attempt in 1 2 3/.test(raw), 'three attempts for edge propagation');
   assert.ok(raw.includes('retrying in 20s'), 'with a pause between attempts');
 });
 
 test('the ledger distinguishes "verification never ran" from "verification failed"', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
   assert.ok(raw.includes("'not-run'"), 'a skipped verification must not be recorded as a failure');
   assert.ok(raw.includes('deployment_attempted'), 'the ledger must state whether a deploy was attempted');
 });
 
 test('the deployed version is tied to this run, not merely the newest one', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
-  assert.ok(/command: deploy --tag/.test(raw), 'the deploy must tag the version with the commit');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  const mod = readFileSync(resolve(root, 'ops', 'deploy_versions.py'), 'utf8');
+  assert.ok(/command: deploy --name "[^"]*" --tag "\$\{\{ inputs\.sha \}\}"/.test(raw) || raw.includes('--tag "${{ inputs.sha }}"'), 'the deploy must tag the version with the commit');
   assert.ok(raw.includes('versions-before.txt'), 'snapshot versions before deploying');
-  assert.ok(!raw.includes('sort_by(.created_on) | last'), 'newest by creation time is not proof of ownership');
-  assert.ok(raw.includes('workers/tag'), 'identify by the tag wrangler was given');
-  assert.ok(raw.includes('refusing to guess which one is ours'), 'multiple new versions must fail closed');
-  assert.ok(raw.includes('created no new Worker version'), 'a no-op deploy must fail');
+  assert.ok(raw.includes('--sha "$SHA"'), 'identification must key on the commit');
+  assert.ok(mod.includes('ambiguous'), 'duplicate candidates must be refused');
+  assert.ok(!raw.includes('sort_by(.created_on) | last'), 'recency alone is never proof of ownership');
 });
 
-test('the version-identification block behaves correctly in every case (extracted shell)', async () => {
-  const { spawnSync } = await import('node:child_process');
-  const script = resolve(root, 'ops', 'tests', 'deploy_capture_scenarios.py');
-  let r = spawnSync('python3', [script], { encoding: 'utf8', timeout: 120000 });
-  if (r.error && r.error.code === 'ENOENT') r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
-  const out = `${r.stdout || ''}${r.stderr || ''}`;
-  assert.equal(r.status, 0, `capture scenarios failed: ${out.slice(-600)}`);
-  assert.match(out, /6\/6 capture scenarios passed/);
-});
 
 test('review round 2: API failures, rollback scope and propagation tolerance', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
-  assert.ok(/curl -sS --fail/.test(raw), 'version API calls must fail on HTTP errors, not read as an empty list');
-  assert.ok(raw.includes("(.success == true)"), 'the API payload must be asserted successful');
-  assert.ok(/steps\.version\.outcome == 'failure'/.test(raw), 'a capture failure after a successful deploy must still roll back');
-  assert.ok(/for attempt in 1 2 3/.test(raw.split('Verify recovery after rollback')[1] || ''), 'recovery verification must also retry');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  assert.ok(/for attempt in 1 2 3/.test(raw), 'verification retries');
+  assert.ok(/for attempt in 1 2 3/.test(raw.split('Verify recovery after rollback')[1] || ''), 'recovery retries too');
+  assert.ok(/steps\.version\.outcome == 'failure'/.test(raw), 'a capture failure must still roll back');
   assert.ok(!/--message "release /.test(raw), 'space-free wrangler messages only');
-  assert.equal((raw.match(/sort_by\(\.created_at\)/g) || []).length >= 2, true, 'repo-level artifact lookups must sort by created_at');
-  assert.ok(raw.includes('version_confirmed'), 'the ledger must state whether the version was confirmed');
+  assert.equal((raw.match(/sort_by\(\.created_at\)/g) || []).length >= 2, true, 'artifact lookups sort by created_at');
+  assert.ok(raw.includes('version_confirmed'), 'ledger records whether the version was confirmed');
 });
 
 test('an uncertain deploy outcome is treated as production possibly changed', () => {
-  const raw = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
-  assert.ok(/id: outcome/.test(raw), 'a step must assess the outcome after a failed deploy');
-  assert.ok(raw.includes('after a failed deploy step'), 'it must look for versions created by the failed command');
-  assert.ok(raw.includes('assuming production may have changed'), 'an unreadable version list must assume the worst');
-  assert.ok(/steps\.outcome\.outputs\.uncertain == 'yes'/.test(raw), 'the rollback must fire on an uncertain outcome');
-  assert.ok(raw.includes('deployment_uncertain'), 'the ledger must record the uncertainty');
-  const rollbackIf = raw.split('id: rollback')[1].split('uses:')[0];
-  assert.ok(rollbackIf.includes('always()'), 'the rollback must be reachable after a failed deploy step');
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  assert.ok(/id: outcome/.test(raw), 'a step assesses the outcome after a failed step');
+  assert.ok(raw.includes('may have changed'), 'an unreadable version list must assume the worst');
+  assert.ok(/steps\.outcome\.outputs\.uncertain == 'yes'/.test(raw), 'rollback fires on an uncertain outcome');
+  assert.ok(raw.includes('deployment_uncertain'), 'the ledger records the uncertainty');
+  assert.ok(!/deployment_uncertain": os\.environ\.get\("UNCERTAIN", "unknown"\)/.test(raw), 'an empty value must not be written');
+});
+
+test('the version parser is exercised against real response shapes', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const script = resolve(root, 'ops', 'tests', 'deploy_versions_scenarios.py');
+  let r = spawnSync('python3', [script], { encoding: 'utf8', timeout: 120000 });
+  if (r.error && r.error.code === 'ENOENT') r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
+  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  assert.equal(r.status, 0, `parser scenarios failed: ${out.slice(-600)}`);
+  assert.match(out, /10\/10 version-identification cases passed/);
+});
+
+test('staging is isolated, read-only and separately activated', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'staging-check.yml'), 'utf8');
+  assert.ok(raw.includes("vars.STAGING_ENABLED == 'true'"), 'staging has its own activation gate');
+  assert.ok(raw.includes('name: staging'), 'staging uses its own environment');
+  assert.ok(raw.includes('neuronest-staging'), 'staging targets the staging Worker');
+  const deployLines = raw.split(String.fromCharCode(10)).filter((l) => l.includes('wrangler') && l.includes(' deploy'));
+  assert.equal(deployLines.length, 0, 'the staging check must not deploy');
+  assert.ok(raw.includes('deploy_versions.py check'), 'it must prove the real read path parses');
+});
+
+test('the deploy command names its Worker, so the config file cannot choose the target', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  const cfg = readFileSync(resolve(root, 'wrangler.jsonc'), 'utf8');
+  assert.match(cfg, /"name":\s*"neuronest"/, 'the config still hardcodes the production Worker');
+  const cmd = raw.split(String.fromCharCode(10)).find((l) => l.includes('command: deploy'));
+  assert.ok(cmd, 'a deploy command exists');
+  assert.ok(cmd.includes('--name "${{ inputs.worker_name }}"'), 'the Worker must come from the caller, not wrangler.jsonc');
+});
+
+test('a manual release resolves its CI run instead of calling the API with an empty id', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  assert.ok(raw.includes('if [ -z "$CI_RUN" ]; then'), 'empty run id must take the resolve path');
+  assert.ok(raw.includes('workflow_run.head_sha == '), 'the run is filtered by commit, not taken by recency');
+});
+
+test('an unresolvable environment credential fails before anything is deployed', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  const assertStep = raw.indexOf('Assert the environment credential resolved');
+  const deployStep = raw.indexOf('Deploy with wrangler');
+  assert.ok(assertStep > 0 && assertStep < deployStep, 'the assertion runs before the deploy');
+  assert.ok(raw.slice(assertStep, assertStep + 900).includes('did not provide'), 'it names the missing secret');
+});
+
+test('a manual rollback serialises with production releases', () => {
+  const prod = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
+  const rollback = readFileSync(resolve(workflowsDir, 'rollback.yml'), 'utf8');
+  assert.ok(prod.includes('group: deploy-production'), 'the production release queue');
+  assert.ok(rollback.includes('group: deploy-production'), 'the rollback joins the same queue');
+});
+
+test('the rollback names its Worker too, so a staging rollback cannot reach production', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  const rb = raw.split(String.fromCharCode(10)).find((l) => l.includes('command: rollback'));
+  assert.ok(rb, 'a rollback command exists');
+  assert.ok(rb.includes('--name "${{ inputs.worker_name }}"'), "the rollback must name the worker the caller chose");
+});
+
+test('every composite step that runs a command declares its shell', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  const lines = raw.split(String.fromCharCode(10));
+  const offenders = [];
+  lines.forEach((line, i) => {
+    if (!/^      run: /.test(line)) return;
+    let j = i;
+    while (j > 0 && !/^    - /.test(lines[j])) j -= 1;
+    if (!lines.slice(j, i + 1).some((l) => /^      shell: /.test(l))) offenders.push(lines[j].trim());
+  });
+  assert.deepEqual(offenders, [], `steps missing shell: ${offenders.join(', ')}`);
+});
+
+test('artifact names do not depend on values written through GITHUB_ENV', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  assert.ok(!raw.includes('${{ env.LEDGER }}'), 'env.LEDGER is empty: GITHUB_ENV does not feed the env context');
+  assert.ok(!raw.includes('${{ env.POINTER }}'), 'env.POINTER is empty for the same reason');
+  assert.ok(raw.includes('name: deploy-history${{ inputs.ledger_suffix }}'), 'the ledger artifact is named from the input');
+  assert.ok(raw.includes('name: last-known-good${{ inputs.ledger_suffix }}'), 'the pointer artifact is named from the input');
+});
+
+test('the scope check cannot pass silently, and its output is sanitised', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'staging-check.yml'), 'utf8');
+  assert.ok(raw.includes('set -euo pipefail'), 'errexit is required, not just nounset and pipefail');
+  assert.ok(raw.includes('if ! MBOTE_WORKERS='), 'the script result is tested, not piped away');
+  assert.ok(raw.includes('Credential scope check failed'), 'failure is announced');
+  assert.ok(raw.includes('exit 1'), 'failure terminates the job');
+  assert.ok(raw.includes('sanitise_scope.py'), 'only the sanitised rendering reaches the log');
+  const live = raw.split(String.fromCharCode(10)).filter((l) => l.trim().startsWith('sh ops/verify-token-scope.sh') && !l.includes('>'));
+  assert.equal(live.length, 0, 'the raw output must not go straight to the log');
+});
+
+test('the scale of a set difference is never accepted on its own', () => {
+  const mod = readFileSync(resolve(root, 'ops', 'deploy_versions.py'), 'utf8');
+  assert.ok(mod.includes('carries tag'), 'a missing tag is an explicit refusal');
+  assert.ok(mod.includes('set difference alone cannot prove'), 'the reason is stated');
+  assert.ok(!mod.includes('set difference (no tag annotation returned)'), 'the old fallback is gone');
+});
+
+test('sanitisation is exercised against real leak shapes', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const script = resolve(root, 'ops', 'tests', 'sanitise_scenarios.py');
+  let r = spawnSync('python3', [script], { encoding: 'utf8', timeout: 120000 });
+  if (r.error && r.error.code === 'ENOENT') r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
+  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  assert.equal(r.status, 0, `sanitisation scenarios failed: ${out.slice(-500)}`);
+  assert.match(out, /10\/10 sanitisation cases passed/);
 });

@@ -69,11 +69,45 @@ def fetch(url, method="GET", redirect=True):
         return exc.code, dict(exc.headers), b"", (time.time() - start) * 1000
 
 
+def simulated_failure() -> bool:
+    """Staging rehearsal hook: fail the first N invocations on purpose.
+
+    Enabled only when NEURONEST_SIMULATE=1 and SIMULATE_FAILURE_ATTEMPTS is a positive
+    integer. The counter lives in SIMULATE_COUNTER_FILE so a rollback's recovery pass
+    can succeed once the injected failures are spent.
+    """
+    if os.environ.get("NEURONEST_SIMULATE") != "1":
+        return False
+    try:
+        remaining = int(os.environ.get("SIMULATE_FAILURE_ATTEMPTS", "0"))
+    except ValueError:
+        return False
+    counter = os.environ.get("SIMULATE_COUNTER_FILE")
+    if remaining <= 0 or not counter:
+        return False
+    used = 0
+    if os.path.exists(counter):
+        try:
+            used = int(open(counter, encoding="utf-8").read().strip() or "0")
+        except ValueError:
+            used = 0
+    if used >= remaining:
+        return False
+    with open(counter, "w", encoding="utf-8") as fh:
+        fh.write(str(used + 1))
+    print(f"SIMULATED FAILURE {used + 1} of {remaining} (staging rehearsal only)")
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default=os.environ.get("NEURONEST_BASE_URL", "https://neuronest.co.ke"))
     parser.add_argument("--output", default=os.environ.get("NEURONEST_VERIFY_OUTPUT"))
     args = parser.parse_args()
+
+    # Staging rehearsal only: simulate a failed verification so the rollback path runs.
+    if simulated_failure():
+        return 1
 
     base = args.base.rstrip("/")
     host = base.split("://", 1)[1].split("/", 1)[0]
