@@ -435,14 +435,11 @@ test('Phase 2 preview cannot run even when dispatched', () => {
 
 test('the deployed artifact must come from the CI run that armed the deploy', () => {
   const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
-  assert.ok(raw.includes('actions/runs/$CI_RUN/artifacts'), 'artifact lookup must be scoped to the triggering run');
-  assert.ok(raw.includes('FOUND_RUN') && raw.includes('FOUND_SHA'), 'artifact provenance must be asserted');
-  // A repo-wide search is allowed only for a manual release, and only filtered by commit.
-  const repoWide = raw.includes('actions/artifacts?name=dist-');
-  if (repoWide) {
-    assert.ok(raw.includes('if [ -z "$CI_RUN" ]; then'), 'repo-wide lookup only when no CI run was passed');
-    assert.ok(raw.includes('select(.workflow_run.head_sha == '), 'and it must filter by the exact commit');
-  }
+  assert.ok(raw.includes('actions/runs/$CI_RUN/artifacts'), 'production looks inside its own run');
+  assert.ok(raw.includes('FOUND_RUN') && raw.includes('FOUND_SHA'), 'production asserts run and commit provenance');
+  // A manual release cannot use that test: GitHub records a PR build's head_sha as the PR
+  // head while the artifact is named after the merge commit. It goes through the resolver.
+  assert.ok(raw.includes('ops/resolve_artifact.py'), 'manual releases are resolved with provenance checks');
 });
 
 test('the audit ledger cannot silently reset', () => {
@@ -610,10 +607,15 @@ test('the deploy command names its Worker, so the config file cannot choose the 
   assert.ok(cmd.includes('--name "${{ inputs.worker_name }}"'), 'the Worker must come from the caller, not wrangler.jsonc');
 });
 
-test('a manual release resolves its CI run instead of calling the API with an empty id', () => {
+test('a manual release resolves its run with provenance instead of matching on a field', () => {
   const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
-  assert.ok(raw.includes('if [ -z "$CI_RUN" ]; then'), 'empty run id must take the resolve path');
-  assert.ok(raw.includes('workflow_run.head_sha == '), 'the run is filtered by commit, not taken by recency');
+  assert.ok(raw.includes('if [ -z "$CI_RUN" ]; then'), 'the manual path is explicit');
+  assert.ok(raw.includes("artifact exists for $SHA; run CI for this commit first"), 'it fails closed when no build exists');
+  assert.ok(raw.includes('--sha "$SHA" --repo "$REPO"'), 'the resolver is told the commit and repository');
+  const spec = readFileSync(resolve(root, 'ops', 'resolve_artifact.py'), 'utf8');
+  for (const rule of ['CI_WORKFLOW', 'conclusion', 'belongs to', 'not ', 'refusing to choose', 'expired']) {
+    assert.ok(spec.includes(rule), `resolver must enforce: ${rule}`);
+  }
 });
 
 test('an unresolvable environment credential fails before anything is deployed', () => {
@@ -708,4 +710,51 @@ test('the failure explanation runs even when the job is already red', () => {
   const i = lines.findIndex((l) => l.includes('Fail the run if the release did not verify'));
   const cond = lines.slice(i, i + 6).find((l) => l.trim().startsWith('if:')) || '';
   assert.ok(cond.includes('always()'), 'otherwise the ::error:: annotation is skipped on the uncertain path');
+});
+
+test('a staging dispatch validates the commit before checkout', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'deploy-staging.yml'), 'utf8');
+  const validate = raw.indexOf('name: Validate the candidate commit');
+  const checkout = raw.indexOf('name: Check out the commit to rehearse');
+  assert.ok(validate > 0 && validate < checkout, 'validation runs before checkout');
+  assert.ok(raw.includes('40 hexadecimal characters'), 'the rejection says what is required');
+  assert.ok(raw.includes('-ne 40'), 'the length is checked, not assumed');
+  assert.ok(raw.includes('ref: ${{ steps.candidate.outputs.sha }}'), 'checkout uses the validated value');
+  assert.ok(raw.includes('sha: ${{ steps.candidate.outputs.sha }}'), 'and so does the action');
+});
+
+test('the stale-commit guard still applies to production only', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  const guard = raw.indexOf('Guard - the approved commit must still be the tip of main');
+  const block = raw.slice(guard, guard + 1400);
+  assert.ok(block.includes('inputs.target_environment }}" != "staging"'), 'staging is exempt, production is not');
+  assert.ok(block.includes('Refusing to deploy'), 'production still refuses a moved main');
+  assert.ok(block.includes('Production keeps its guard'), 'the exemption is announced, not silent');
+});
+
+test('a manual release trusts provenance, not the artifact name', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  assert.ok(raw.includes('ops/resolve_artifact.py'), 'resolution goes through the tested resolver');
+  const manual = raw.slice(raw.indexOf('A manual release has no arming CI run'), raw.indexOf('Production: the artifact must belong'));
+  assert.ok(manual.includes('Refusing the manual release'), 'a rejected artifact fails the run');
+  assert.ok(!manual.includes('sort_by(.created_at)'), 'no recency-based pick remains');
+});
+
+test('artifact provenance rules are exercised against real payload shapes', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const script = resolve(root, 'ops', 'tests', 'resolve_artifact_scenarios.py');
+  let r = spawnSync('python3', [script], { encoding: 'utf8', timeout: 120000 });
+  if (r.error && r.error.code === 'ENOENT') r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
+  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  assert.equal(r.status, 0, `resolver scenarios failed: ${out.slice(-500)}`);
+  assert.match(out, /11\/11 artifact-resolution cases passed/);
+});
+
+test('CI builds the commit under test, so the artifact belongs to the commit it is named after', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'ci.yml'), 'utf8');
+  const checks = raw.split(String.fromCharCode(10)).filter((l) => l.includes('actions/checkout'));
+  assert.ok(checks.length >= 1, 'CI checks out the repository');
+  assert.ok(raw.includes('ref: ${{ github.event.pull_request.head.sha || github.sha }}'),
+    'a pull request must build its head, not the synthesised merge commit');
+  assert.ok(!/ref: \$\{\{ github\.sha \}\}/.test(raw), 'no step builds an unnamed commit');
 });

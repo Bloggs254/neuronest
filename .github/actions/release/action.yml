@@ -145,12 +145,19 @@ runs:
         SHA="${{ inputs.sha }}"
         MAIN_TIP="$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)"
         echo "deploy_sha=$SHA" >> "$GITHUB_OUTPUT"
-        if [ "$SHA" != "$MAIN_TIP" ]; then
+        # Production deploys the tip of main, so the approval screen and the deployed
+        # commit cannot diverge. Staging previews a candidate that is deliberately not on
+        # main yet, so the rule stops at the production boundary.
+        if [ "${{ inputs.target_environment }}" != "staging" ] && [ "$SHA" != "$MAIN_TIP" ]; then
           echo "::error::Refusing to deploy $SHA: main has moved to $MAIN_TIP since this run was approved."
           echo "::error::Nothing was published. Re-run CI for the new tip; use Rollback only to move backwards."
           exit 1
         fi
-        echo "Deploying the approved commit $SHA (current main tip)."
+        if [ "${{ inputs.target_environment }}" = "staging" ] && [ "$SHA" != "$MAIN_TIP" ]; then
+          echo "::notice::Staging preview of $SHA, which is not the tip of main ($MAIN_TIP). Production keeps its guard."
+        else
+          echo "Deploying the approved commit $SHA (current main tip)."
+        fi
 
     - name: Download the dist artifact built by the CI run that armed this deploy
       env:
@@ -162,24 +169,33 @@ runs:
         CI_RUN="${{ inputs.ci_run_id }}"
         REPO="${{ github.repository }}"
         if [ -z "$CI_RUN" ]; then
-          # A manual release has no arming CI run: find the run that built this commit.
-          # Filter by head_sha in the API call, not after it, so a stale artifact for a
-          # different commit can never be picked.
-          CI_RUN="$(gh api "repos/$REPO/actions/artifacts?name=dist-$SHA$ARTIFACT_SUFFIX&per_page=50"               --jq '[.artifacts[] | select(.workflow_run.head_sha == "'"$SHA"'")] | sort_by(.created_at) | last | .workflow_run.id // empty')"
-          if [ -z "$CI_RUN" ]; then
-            echo "::error::No 'dist-$SHA$ARTIFACT_SUFFIX' artifact was built for $SHA; run CI for this commit first."
+          # A manual release has no arming CI run. The name alone is not proof, so the
+          # artifact is resolved by ops/resolve_artifact.py: exactly one artifact of that
+          # exact name, from the CI workflow of this repository, from a successful run,
+          # associated with this commit either directly (head_sha) or through the pull
+          # request whose merge commit it is.
+          gh api "repos/$REPO/actions/artifacts?name=dist-$SHA$ARTIFACT_SUFFIX&per_page=50"             > "$RUNNER_TEMP/artifacts.json"
+          CANDIDATE_RUN="$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));i=d.get("artifacts") or [];print(i[0]["workflow_run"]["id"] if i else "")' "$RUNNER_TEMP/artifacts.json")"
+          if [ -z "$CANDIDATE_RUN" ]; then
+            echo "::error::No 'dist-$SHA$ARTIFACT_SUFFIX' artifact exists for $SHA; run CI for this commit first."
             exit 1
           fi
-          echo "::notice::Manual release: using the artifact from CI run $CI_RUN for $SHA"
-        fi
-        # Provenance: the artifact must belong to THIS CI run for THIS commit.
-        ARTIFACT="$(gh api "repos/$REPO/actions/runs/$CI_RUN/artifacts?name=dist-$SHA$ARTIFACT_SUFFIX&per_page=1")"
-        FOUND_SHA="$(printf '%s' "$ARTIFACT" | jq -r '.artifacts[0].workflow_run.head_sha // empty')"
-        FOUND_RUN="$(printf '%s' "$ARTIFACT" | jq -r '.artifacts[0].workflow_run.id // empty')"
-        if [ "$FOUND_RUN" != "$CI_RUN" ] || [ "$FOUND_SHA" != "$SHA" ]; then
-          echo "::error::No 'dist-$SHA$ARTIFACT_SUFFIX' artifact belongs to CI run $CI_RUN (found run=$FOUND_RUN sha=$FOUND_SHA)."
-          echo "::error::Refusing to deploy a build this run did not produce."
-          exit 1
+          gh api "repos/$REPO/actions/runs/$CANDIDATE_RUN" > "$RUNNER_TEMP/run.json"
+          if ! CI_RUN="$(python3 ops/resolve_artifact.py --artifacts "$RUNNER_TEMP/artifacts.json"                --run "$RUNNER_TEMP/run.json" --sha "$SHA" --repo "$REPO" --suffix "$ARTIFACT_SUFFIX")"; then
+            echo "::error::Refusing the manual release: that artifact could not be trusted (reason above)."
+            exit 1
+          fi
+          echo "::notice::Manual release: artifact from CI run $CI_RUN for $SHA"
+        else
+          # Production: the artifact must belong to THIS CI run for THIS commit.
+          ARTIFACT="$(gh api "repos/$REPO/actions/runs/$CI_RUN/artifacts?name=dist-$SHA$ARTIFACT_SUFFIX&per_page=1")"
+          FOUND_SHA="$(printf '%s' "$ARTIFACT" | jq -r '.artifacts[0].workflow_run.head_sha // empty')"
+          FOUND_RUN="$(printf '%s' "$ARTIFACT" | jq -r '.artifacts[0].workflow_run.id // empty')"
+          if [ "$FOUND_RUN" != "$CI_RUN" ] || [ "$FOUND_SHA" != "$SHA" ]; then
+            echo "::error::No 'dist-$SHA$ARTIFACT_SUFFIX' artifact belongs to CI run $CI_RUN (found run=$FOUND_RUN sha=$FOUND_SHA)."
+            echo "::error::Refusing to deploy a build this run did not produce."
+            exit 1
+          fi
         fi
         # Extract beside the tree and swap it in: `gh run download --dir dist` fails
         # when the checked-out repository already contains those files.
