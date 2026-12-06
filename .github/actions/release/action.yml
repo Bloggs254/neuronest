@@ -1,0 +1,477 @@
+# One deployment implementation, as a composite action, used by both targets.
+#
+# It is an action rather than a reusable workflow because a reusable workflow cannot see
+# an environment secret: GitHub makes one visible only to the job that declares the
+# environment, and a job that calls a reusable workflow cannot declare one. Here the
+# caller job declares the environment and passes the credential through its own env, so
+# each target's credential stays inside its own approved job.
+#
+# The caller owns the gate (DEPLOY_ENABLED, STAGING_ENABLED), the environment and the
+# concurrency group. This action owns the sequence: artifact -> deploy -> identify the
+# version -> verify -> roll back and prove recovery -> ledger -> pointer.
+
+name: Release one target
+description: Deploy an exact CI-built artifact, verify it, and roll back if it fails
+
+inputs:
+  worker_name:
+    description: Cloudflare Worker to release
+    required: true
+  base_url:
+    description: Base URL the verifier checks
+    required: true
+  target_environment:
+    description: Environment name, used for the simulation guard and the ledger
+    required: true
+  sha:
+    description: Exactly the commit to release
+    required: true
+  ci_run_id:
+    description: CI run that built the artifact, empty for a manual release
+    required: false
+    default: ""
+  ledger_suffix:
+    description: Suffix for the ledger and pointer artifact names
+    required: false
+    default: ""
+  artifact_suffix:
+    description: Suffix for the CI artifact name
+    required: false
+    default: ""
+  seed_pointer:
+    description: Path to a seeded last-known-good file
+    required: false
+    default: ops/last-known-good.json
+  simulation:
+    description: "Rehearsal only: none | fail-verify | uncertain | bad-shape"
+    required: false
+    default: none
+
+runs:
+  using: composite
+  steps:
+    - name: Export the target parameters
+      shell: bash
+      run: |
+        {
+          echo "NEURONEST_WORKER=${{ inputs.worker_name }}"
+          echo "BASE_URL=${{ inputs.base_url }}"
+          echo "SHA=${{ inputs.sha }}"
+          echo "CI_RUN=${{ inputs.ci_run_id }}"
+          echo "LEDGER=deploy-history${{ inputs.ledger_suffix }}"
+          echo "POINTER=last-known-good${{ inputs.ledger_suffix }}"
+          echo "ARTIFACT_SUFFIX=${{ inputs.artifact_suffix }}"
+          echo "SIMULATION=${{ inputs.simulation }}"
+        } >> "$GITHUB_ENV"
+
+
+    - name: Refuse a rehearsal outside staging
+      if: ${{ inputs.simulation != 'none' && inputs.target_environment != 'staging' }}
+      shell: bash
+      run: |
+        echo "::error::Simulated failures are only allowed against staging. Nothing was deployed."
+        exit 1
+
+    - name: Assert the environment credential resolved
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ env.CLOUDFLARE_API_TOKEN }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+      shell: bash
+      run: |
+        # An environment secret that is not visible to this workflow resolves to an
+        # empty string with no error, which would surface later as an opaque 401. Fail
+        # here instead, before anything is read or written.
+        missing=""
+        [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || missing="CLOUDFLARE_API_TOKEN"
+        [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
+        if [ -n "$missing" ]; then
+          echo "::error::Environment '${{ inputs.target_environment }}' did not provide: $missing. Nothing was deployed."
+          exit 1
+        fi
+        echo "Credential present for environment ${{ inputs.target_environment }}."
+
+    - name: Confirm the environment approval is recorded
+      id: approval
+      env:
+        GH_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        set -uo pipefail
+        REPO="${{ github.repository }}"
+        BODY="$(gh api "repos/$REPO/actions/runs/${{ github.run_id }}/approvals" 2>/dev/null || true)"
+        STATE="$(printf '%s' "$BODY" | jq -r 'if type=="array" then (.[0].state // empty) else empty end' 2>/dev/null || true)"
+        BY="$(printf '%s' "$BODY" | jq -r 'if type=="array" then (.[0].user.login // empty) else empty end' 2>/dev/null || true)"
+        if [ -z "$STATE" ]; then
+          echo "::warning::Approval list unavailable from the API. The environment gate ran before this job started, but the approver is not recorded in this ledger line."
+          echo "approved_by=unrecorded" >> "$GITHUB_OUTPUT"
+          echo "approval_state=unavailable" >> "$GITHUB_OUTPUT"
+        elif [ "$STATE" != "approved" ]; then
+          echo "::error::Environment approval state is '$STATE', not 'approved'. Nothing is deployed."
+          exit 1
+        else
+          echo "approved_by=$BY" >> "$GITHUB_OUTPUT"
+          echo "approval_state=approved" >> "$GITHUB_OUTPUT"
+          echo "::notice::Approved by $BY"
+        fi
+
+    - name: Check out the approved commit
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        ref: ${{ inputs.sha }}
+        persist-credentials: false
+
+    - name: Read the rollback target before touching anything
+      id: previous
+      env:
+        GH_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        set -uo pipefail
+        mkdir -p .ledger
+        RUN_ID="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=$POINTER&per_page=20" --jq '(.artifacts | sort_by(.created_at) | last | .workflow_run.id) // empty' 2>/dev/null || true)"
+        PREV=""
+        if [ -n "$RUN_ID" ]; then
+          gh run download "$RUN_ID" --name "$POINTER" --dir .ledger/lkg >/dev/null 2>&1 || true
+          PREV="$(tr -d '\r\n' < .ledger/lkg/last-known-good.txt 2>/dev/null || true)"
+        fi
+        if [ -z "$PREV" ] && [ -f "${{ inputs.seed_pointer }}" ]; then
+          PREV="$(python3 -c 'import json; print(json.load(open("${{ inputs.seed_pointer }}"))["version_id"])')"
+          echo "::notice::No ledger yet; using the seeded rollback target from ops/last-known-good.json"
+        fi
+        echo "previous_good=$PREV" >> "$GITHUB_OUTPUT"
+        echo "::notice::Rollback target for this release: ${PREV:-none recorded}"
+
+    - name: Guard - the approved commit must still be the tip of main
+      id: sha
+      env:
+        GH_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        SHA="${{ inputs.sha }}"
+        MAIN_TIP="$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)"
+        echo "deploy_sha=$SHA" >> "$GITHUB_OUTPUT"
+        if [ "$SHA" != "$MAIN_TIP" ]; then
+          echo "::error::Refusing to deploy $SHA: main has moved to $MAIN_TIP since this run was approved."
+          echo "::error::Nothing was published. Re-run CI for the new tip; use Rollback only to move backwards."
+          exit 1
+        fi
+        echo "Deploying the approved commit $SHA (current main tip)."
+
+    - name: Download the dist artifact built by the CI run that armed this deploy
+      env:
+        GH_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        SHA="${{ inputs.sha }}"
+        CI_RUN="${{ inputs.ci_run_id }}"
+        REPO="${{ github.repository }}"
+        if [ -z "$CI_RUN" ]; then
+          # A manual release has no arming CI run: find the run that built this commit.
+          # Filter by head_sha in the API call, not after it, so a stale artifact for a
+          # different commit can never be picked.
+          CI_RUN="$(gh api "repos/$REPO/actions/artifacts?name=dist-$SHA$ARTIFACT_SUFFIX&per_page=50"               --jq '[.artifacts[] | select(.workflow_run.head_sha == "'"$SHA"'")] | sort_by(.created_at) | last | .workflow_run.id // empty')"
+          if [ -z "$CI_RUN" ]; then
+            echo "::error::No 'dist-$SHA$ARTIFACT_SUFFIX' artifact was built for $SHA; run CI for this commit first."
+            exit 1
+          fi
+          echo "::notice::Manual release: using the artifact from CI run $CI_RUN for $SHA"
+        fi
+        # Provenance: the artifact must belong to THIS CI run for THIS commit.
+        ARTIFACT="$(gh api "repos/$REPO/actions/runs/$CI_RUN/artifacts?name=dist-$SHA$ARTIFACT_SUFFIX&per_page=1")"
+        FOUND_SHA="$(printf '%s' "$ARTIFACT" | jq -r '.artifacts[0].workflow_run.head_sha // empty')"
+        FOUND_RUN="$(printf '%s' "$ARTIFACT" | jq -r '.artifacts[0].workflow_run.id // empty')"
+        if [ "$FOUND_RUN" != "$CI_RUN" ] || [ "$FOUND_SHA" != "$SHA" ]; then
+          echo "::error::No 'dist-$SHA$ARTIFACT_SUFFIX' artifact belongs to CI run $CI_RUN (found run=$FOUND_RUN sha=$FOUND_SHA)."
+          echo "::error::Refusing to deploy a build this run did not produce."
+          exit 1
+        fi
+        # Extract beside the tree and swap it in: `gh run download --dir dist` fails
+        # when the checked-out repository already contains those files.
+        rm -rf "$RUNNER_TEMP/artifact"
+        mkdir -p "$RUNNER_TEMP/artifact"
+        gh run download "$CI_RUN" --name "dist-$SHA$ARTIFACT_SUFFIX" --dir "$RUNNER_TEMP/artifact"
+        rm -rf dist
+        mv "$RUNNER_TEMP/artifact" dist
+        test -f dist/index.html || { echo "::error::Extracted artifact has no index.html"; exit 1; }
+        echo "Artifact for $SHA taken from CI run $CI_RUN; deploying exactly what CI built and tested."
+
+    - name: Assert the artifact still carries its deploy config
+      run: node scripts/deploy-config.mjs --check
+
+    - name: Snapshot Worker versions before deploying
+      id: before
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ env.CLOUDFLARE_API_TOKEN }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Supported CLI path: `wrangler versions list --json` returns an array of
+        # version objects including annotations, which the raw scripts endpoint does
+        # not. The shape is validated by ops/deploy_versions.py, so an API change is a
+        # readable error rather than a jq stack trace.
+        if [ "$SIMULATION" = "bad-shape" ]; then
+          echo "Rehearsal: feeding a malformed version list on purpose."
+          echo '{"success":true,"result":{"unexpected":true}}' > "$RUNNER_TEMP/versions-before.json"
+        else
+          npx --yes wrangler@4.171.0 versions list --name "$NEURONEST_WORKER" --json > "$RUNNER_TEMP/versions-before.json"
+        fi
+        python3 ops/deploy_versions.py ids "$RUNNER_TEMP/versions-before.json" | sort > "$RUNNER_TEMP/versions-before.txt"
+        echo "versions before this release: $(wc -l < "$RUNNER_TEMP/versions-before.txt")"
+
+    - name: Deploy with wrangler
+      id: deploy
+      uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+      with:
+        apiToken: ${{ env.CLOUDFLARE_API_TOKEN }}
+        accountId: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+        wranglerVersion: "4.171.0"  # pinned: verified to accept account-owned (cfat_) tokens
+        command: deploy --name "${{ inputs.worker_name }}" --tag "${{ inputs.sha }}" --message release-${{ inputs.sha }}
+
+    - name: Capture the deployed version id
+      id: version
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ env.CLOUDFLARE_API_TOKEN }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+        PREVIOUS_GOOD: ${{ steps.previous.outputs.previous_good }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        # A version is ours only if it is tagged with this commit AND absent from the
+        # pre-deploy snapshot AND unique. The decision lives in ops/deploy_versions.py,
+        # which is unit-tested against real response shapes; inline jq here was neither.
+        SHA="${{ inputs.sha }}"
+        if [ "$SIMULATION" = "uncertain" ]; then
+          echo "::warning::Rehearsal: treating the deploy command as failed although Cloudflare accepted the release."
+          exit 1
+        fi
+        npx --yes wrangler@4.171.0 versions list --name "$NEURONEST_WORKER" --json > "$RUNNER_TEMP/versions-after.json"
+        if ! VID="$(python3 ops/deploy_versions.py pick --before "$RUNNER_TEMP/versions-before.txt" --after "$RUNNER_TEMP/versions-after.json" --sha "$SHA")"; then
+          echo "::error::Could not identify the version created by this release."
+          exit 1
+        fi
+        if [ "$VID" = "${{ steps.previous.outputs.previous_good }}" ]; then
+          echo "::error::The identified version is still the previous last-known-good; the deploy did not take effect."
+          exit 1
+        fi
+        echo "version_id=$VID" >> "$GITHUB_OUTPUT"
+        echo "Deployed version: $VID"
+
+    - name: Verify the deployed site
+      id: verify
+      continue-on-error: true
+      env:
+        NEURONEST_BASE_URL: ${{ inputs.base_url }}
+        NEURONEST_SIMULATE: ${{ inputs.target_environment == 'staging' && '1' || '0' }}
+        SIMULATE_FAILURE_ATTEMPTS: ${{ inputs.simulation == 'fail-verify' && '3' || '0' }}
+        SIMULATE_COUNTER_FILE: ${{ runner.temp }}/simulate.count
+      shell: bash
+      run: |
+        # A fresh deployment can trail at the edge for a few seconds, so the verifier
+        # gets three attempts; only the last one decides, and the loop never hides a
+        # genuine failure (it re-runs the same checks, it does not weaken them).
+        set +e
+        rc=1
+        for attempt in 1 2 3; do
+          python3 scripts/post-release-verify.py --output "$RUNNER_TEMP/verify-results.json"
+          rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "verification passed on attempt $attempt"
+            break
+          fi
+          echo "verification attempt $attempt failed; retrying in 20s"
+          sleep 20
+        done
+        set -e
+        python3 - <<'PY'
+        import json, os
+        p = os.path.join(os.environ["RUNNER_TEMP"], "verify-results.json")
+        try:
+            results = json.load(open(p, encoding="utf-8"))
+        except Exception:
+            results = [{"check": "verifier crashed", "pass": False, "detail": "no JSON produced"}]
+        for r in results:
+            detail = r.get("detail") or ""
+            print(("PASS  " if r.get("pass") else "FAIL  ") + r["check"] + ("  " + detail if detail else ""))
+        PY
+        echo "verifier exit code: $rc"
+        exit "$rc"
+
+    - name: Assess the deployment outcome, including uncertain ones
+      id: outcome
+      if: ${{ always() }}
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ env.CLOUDFLARE_API_TOKEN }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+        DEPLOY_RESULT: ${{ steps.deploy.outcome }}
+      shell: bash
+      run: |
+        set -uo pipefail
+        UNCERTAIN="no"
+        if [ "$DEPLOY_RESULT" != "success" ] || [ "${{ steps.version.outcome }}" != "success" ]; then
+          # A failed command does not prove Cloudflare refused it: a timeout can happen
+          # after the version was accepted. Any new version, or an unreadable list,
+          # means the target may have changed.
+          if npx --yes wrangler@4.171.0 versions list --name "$NEURONEST_WORKER" --json > "$RUNNER_TEMP/versions-check.json" 2>/dev/null                && python3 ops/deploy_versions.py ids "$RUNNER_TEMP/versions-check.json" | sort > "$RUNNER_TEMP/versions-check.txt"; then
+            NEW_AFTER_FAIL="$(comm -13 "$RUNNER_TEMP/versions-before.txt" "$RUNNER_TEMP/versions-check.txt" | grep -c . || true)"
+            echo "new versions after a failed step: $NEW_AFTER_FAIL"
+            [ "${NEW_AFTER_FAIL:-0}" -gt 0 ] && UNCERTAIN="yes"
+          else
+            echo "::warning::Version list unreadable after a failed deploy; assuming the target may have changed."
+            UNCERTAIN="yes"
+          fi
+        fi
+        echo "uncertain=$UNCERTAIN" >> "$GITHUB_OUTPUT"
+        echo "::notice::Uncertain deployment outcome: $UNCERTAIN"
+
+    - name: Roll back immediately if verification failed
+      id: rollback
+      if: ${{ always() && steps.previous.outputs.previous_good != '' && (steps.verify.outcome == 'failure' || steps.version.outcome == 'failure' || steps.outcome.outputs.uncertain == 'yes') }}
+      uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+      with:
+        apiToken: ${{ env.CLOUDFLARE_API_TOKEN }}
+        accountId: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+        wranglerVersion: "4.171.0"  # pinned: verified to accept account-owned (cfat_) tokens
+        command: rollback ${{ steps.previous.outputs.previous_good }} --name "${{ inputs.worker_name }}" --yes --message rollback-${{ inputs.sha }}
+
+    - name: Verify recovery after rollback
+      id: recovery
+      if: ${{ steps.rollback.outcome == 'success' }}
+      continue-on-error: true
+      env:
+        NEURONEST_BASE_URL: ${{ inputs.base_url }}
+      shell: bash
+      run: |
+        # Same tolerance as the main verification: a rollback also has to propagate.
+        sleep 20
+        for attempt in 1 2 3; do
+          if python3 scripts/post-release-verify.py --output "$RUNNER_TEMP/recovery-results.json"; then
+            echo "recovery verified on attempt $attempt"
+            exit 0
+          fi
+          echo "recovery attempt $attempt failed; retrying in 20s"
+          sleep 20
+        done
+        echo "::error::Recovery did not verify after three attempts."
+        exit 1
+
+    - name: Record the audit line and the rollback pointer
+      if: ${{ always() }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        EVENT: deploy
+        SHA: ${{ inputs.sha }}
+        VERSION_ID: ${{ steps.version.outputs.version_id }}
+        RUN_ID: ${{ github.run_id }}
+        TRIGGERED_BY: ${{ github.actor }}
+        TEST_RESULT: pass
+        VERIFY_RESULT: ${{ steps.verify.outcome == 'success' && 'pass' || (steps.verify.outcome == 'failure' && 'fail' || 'not-run') }}
+        DEPLOYED: ${{ steps.deploy.outcome == 'success' && 'yes' || 'no' }}
+        VERSION_CONFIRMED: ${{ steps.version.outcome == 'success' && 'yes' || 'no' }}
+        UNCERTAIN: ${{ steps.outcome.outputs.uncertain }}
+        PREV_GOOD: ${{ steps.previous.outputs.previous_good }}
+        ROLLED_BACK_TO: ${{ steps.rollback.outcome == 'success' && steps.previous.outputs.previous_good || '' }}
+        RECOVERY_RESULT: ${{ steps.recovery.outcome == 'success' && 'pass' || (steps.rollback.outcome == 'success' && 'fail' || 'not-attempted') }}
+        APPROVED_BY: ${{ steps.approval.outputs.approved_by }}
+        APPROVAL_STATE: ${{ steps.approval.outputs.approval_state }}
+      shell: bash
+      run: |
+        set -uo pipefail
+        mkdir -p .ledger
+        HIST_RUN="$(gh api "repos/${{ github.repository }}/actions/artifacts?name=$LEDGER&per_page=20" --jq '(.artifacts | sort_by(.created_at) | last | .workflow_run.id) // empty' 2>/dev/null || true)"
+        if [ -n "$HIST_RUN" ]; then
+          if ! gh run download "$HIST_RUN" --name "$LEDGER" --dir .ledger/hist >/dev/null 2>&1; then
+            echo "::error::A previous deploy-history artifact exists (run $HIST_RUN) but could not be downloaded."
+            echo "::error::Refusing to append, because that would silently restart the audit trail at one line."
+            exit 1
+          fi
+          if [ ! -f .ledger/hist/deploy-history.jsonl ]; then
+            echo "::error::Previous deploy-history artifact downloaded but contained no deploy-history.jsonl."
+            exit 1
+          fi
+          cp .ledger/hist/deploy-history.jsonl deploy-history.jsonl
+        else
+          : > deploy-history.jsonl
+          echo "No previous deploy-history artifact: this is the first recorded release."
+        fi
+        python3 - <<'PY'
+        import json, os, datetime
+        line = {
+            "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "event": os.environ["EVENT"],
+            "sha": os.environ["SHA"],
+            "run_id": os.environ["RUN_ID"],
+            "version_id": os.environ["VERSION_ID"],
+            "test_result": os.environ["TEST_RESULT"],
+            "verify_result": os.environ["VERIFY_RESULT"],
+            "deployment_attempted": os.environ.get("DEPLOYED", "unknown"),
+            "version_confirmed": os.environ.get("VERSION_CONFIRMED", "unknown"),
+            "deployment_uncertain": os.environ.get("UNCERTAIN") or "unknown",
+            "triggered_by": os.environ["TRIGGERED_BY"],
+            "approved_by": os.environ["APPROVED_BY"],
+            "approval_state": os.environ["APPROVAL_STATE"],
+            "rolled_back_to": os.environ["ROLLED_BACK_TO"],
+            "recovery_result": os.environ["RECOVERY_RESULT"],
+            "previous_good_version": os.environ["PREV_GOOD"],
+        }
+        with open("deploy-history.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(line) + "\n")
+        print("ledger:", json.dumps(line))
+        intended = line["previous_good_version"]
+        recovered = (line["recovery_result"] == "pass" and bool(line["rolled_back_to"])
+                     and line["rolled_back_to"] == intended and bool(intended))
+        if line["verify_result"] == "pass" and line["version_id"]:
+            target, reason = line["version_id"], "release verified"
+        elif recovered:
+            target, reason = intended, "rollback verified"
+        else:
+            target, reason = None, "left unchanged: no verified version to promote"
+        if target:
+            with open("last-known-good.txt", "w", encoding="utf-8") as f:
+                f.write(target + "\n")
+        with open("lkg-decision.txt", "w", encoding="utf-8") as f:
+            f.write((target or "UNCHANGED") + " (" + reason + ")" + "\n")
+        print("last-known-good:", target or "UNCHANGED", "-", reason)
+        PY
+
+    - name: Upload verification and recovery results
+      if: ${{ always() }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: verify-results-${{ inputs.sha }}${{ inputs.ledger_suffix }}
+        path: |
+          ${{ runner.temp }}/verify-results.json
+          ${{ runner.temp }}/recovery-results.json
+        if-no-files-found: warn
+        retention-days: 30
+
+    - name: Upload the audit ledger
+      if: ${{ always() }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: ${{ env.LEDGER }}
+        path: deploy-history.jsonl
+        if-no-files-found: error
+        retention-days: 90
+
+    - name: Upload the rollback pointer
+      if: ${{ always() && hashFiles('last-known-good.txt') != '' }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: ${{ env.POINTER }}
+        path: last-known-good.txt
+        if-no-files-found: warn
+        retention-days: 90
+
+    - name: Fail the run if the release did not verify
+      if: ${{ steps.verify.outcome == 'failure' || steps.version.outcome == 'failure' || steps.outcome.outputs.uncertain == 'yes' }}
+      shell: bash
+      run: |
+        if [ "${{ steps.rollback.outcome }}" = "success" ]; then
+          echo "::error::Verification failed for version ${{ steps.version.outputs.version_id }}. Rolled back to ${{ steps.previous.outputs.previous_good }}; recovery verification: ${{ steps.recovery.outcome }}."
+        else
+          echo "::error::Verification failed for version ${{ steps.version.outputs.version_id }} and no rollback target was available. This target needs attention now."
+        fi
+        exit 1

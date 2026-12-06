@@ -1,8 +1,13 @@
-# Deploy - production release. Thin caller: the gate and the parameters live here, the
-# implementation lives in deploy-target.yml, so staging runs exactly the same code.
+# Deploy - production release. Thin caller: the gate, the environment and the concurrency
+# group live here; the whole implementation is the shared composite action, so staging
+# runs exactly the same steps.
 #
 # DEPLOY_ENABLED must be exactly 'true'. Absent or false means a merge or a CI re-run
 # produces a skipped deploy, never a queued approval.
+#
+# The environment is declared on this job, which is what makes the credential visible:
+# a job that calls a reusable workflow cannot declare one, which is why the shared code
+# is an action rather than a workflow.
 
 name: Deploy
 
@@ -20,14 +25,33 @@ jobs:
   production:
     name: Production release
     if: ${{ vars.DEPLOY_ENABLED == 'true' && github.event.workflow_run.conclusion == 'success' }}
-    uses: ./.github/workflows/deploy-target.yml
-    with:
-      worker_name: neuronest
-      base_url: https://neuronest.co.ke
-      target_environment: production
-      sha: ${{ github.event.workflow_run.head_sha }}
-      ci_run_id: ${{ github.event.workflow_run.id }}
-      ledger_suffix: ""
-      artifact_suffix: ""
-      seed_pointer: ops/last-known-good.json
-      simulation: none
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://neuronest.co.ke
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check out the approved commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Release
+        uses: ./.github/actions/release
+        with:
+          worker_name: neuronest
+          base_url: https://neuronest.co.ke
+          target_environment: production
+          sha: ${{ github.event.workflow_run.head_sha }}
+          ci_run_id: ${{ github.event.workflow_run.id }}
+          ledger_suffix: ""
+          artifact_suffix: ""
+          seed_pointer: ops/last-known-good.json
+          simulation: none
