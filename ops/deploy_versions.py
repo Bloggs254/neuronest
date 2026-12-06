@@ -7,7 +7,7 @@ means it can be tested against real documented payloads instead of being asserte
 a substring of a YAML file.
 
 Subcommands
-    ids   <json-file>                  one version id per line, newest first
+    ids   <json-file>                  one version id per line, in the order given
     pick  --before F --after F --sha S print the id that belongs to this release
     check <json-file>                  validate the shape, exit 1 with a clear message
 
