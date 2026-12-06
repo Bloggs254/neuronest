@@ -38,7 +38,7 @@ def sanitise(text, account_id=""):
         text = apply(re.compile(re.escape(account_id)), "[account-id]", text)
     text = apply(EMAIL, "[email]", text)
     text = apply(TOKEN, "[token]", text)
-    text = apply(BEARER, r" [token]", text)
+    text = apply(BEARER, r"\g<1> [token]", text)
     text = apply(HEX32, "[account-id]", text)
     text = apply(LONGHEX, "[token]", text)
     return text, hits

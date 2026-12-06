@@ -683,5 +683,5 @@ test('sanitisation is exercised against real leak shapes', async () => {
   if (r.error && r.error.code === 'ENOENT') r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
   const out = `${r.stdout || ''}${r.stderr || ''}`;
   assert.equal(r.status, 0, `sanitisation scenarios failed: ${out.slice(-500)}`);
-  assert.match(out, /8\/8 sanitisation cases passed/);
+  assert.match(out, /10\/10 sanitisation cases passed/);
 });

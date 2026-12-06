@@ -51,6 +51,8 @@ def main():
 
     r = run("Authorization: Bearer abc123def456ghi\n")
     case("bearer header is redacted", "abc123def456ghi" not in r.stdout)
+    case("no control bytes in the output", not any(ord(ch) < 9 for ch in r.stdout))
+    case("the header word survives redaction", "Bearer" in r.stdout)
 
     r = run(f"account : {ACCOUNT}\n", account="0123456789abcdef")
     case("partial account id is redacted via ACCOUNT_ID", ACCOUNT[8:] not in r.stdout or ACCOUNT not in r.stdout)
