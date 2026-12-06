@@ -333,7 +333,10 @@ runs:
 
     - name: Verify recovery after rollback
       id: recovery
-      if: ${{ steps.rollback.outcome == 'success' }}
+      # always(): without a status function GitHub ANDs success() into the condition, so a
+      # failed step earlier in the job (an uncertain deploy reports exactly that) skipped
+      # recovery even though the rollback had succeeded. Rehearsal 3 caught it.
+      if: ${{ always() && steps.rollback.outcome == 'success' }}
       continue-on-error: true
       env:
         NEURONEST_BASE_URL: ${{ inputs.base_url }}
@@ -368,7 +371,7 @@ runs:
         UNCERTAIN: ${{ steps.outcome.outputs.uncertain }}
         PREV_GOOD: ${{ steps.previous.outputs.previous_good }}
         ROLLED_BACK_TO: ${{ steps.rollback.outcome == 'success' && steps.previous.outputs.previous_good || '' }}
-        RECOVERY_RESULT: ${{ steps.recovery.outcome == 'success' && 'pass' || (steps.rollback.outcome == 'success' && 'fail' || 'not-attempted') }}
+        RECOVERY_OUTCOME: ${{ steps.recovery.outcome }}
         APPROVED_BY: ${{ steps.approval.outputs.approved_by }}
         APPROVAL_STATE: ${{ steps.approval.outputs.approval_state }}
       shell: bash
@@ -393,6 +396,9 @@ runs:
         fi
         python3 - <<'PY'
         import json, os, datetime
+        rec = os.environ.get("RECOVERY_OUTCOME", "skipped")
+        # A skipped recovery is not a failed recovery: it means no rollback ran.
+        recovery_result = "pass" if rec == "success" else ("fail" if rec == "failure" else "not-attempted")
         line = {
             "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "event": os.environ["EVENT"],
@@ -408,7 +414,7 @@ runs:
             "approved_by": os.environ["APPROVED_BY"],
             "approval_state": os.environ["APPROVAL_STATE"],
             "rolled_back_to": os.environ["ROLLED_BACK_TO"],
-            "recovery_result": os.environ["RECOVERY_RESULT"],
+            "recovery_result": recovery_result,
             "previous_good_version": os.environ["PREV_GOOD"],
         }
         with open("deploy-history.jsonl", "a", encoding="utf-8") as f:
@@ -461,7 +467,9 @@ runs:
         retention-days: 90
 
     - name: Fail the run if the release did not verify
-      if: ${{ steps.verify.outcome == 'failure' || steps.version.outcome == 'failure' || steps.outcome.outputs.uncertain == 'yes' }}
+      # always(): on the uncertain path the job is already failed, and without a status
+      # function this step would be skipped and its explanation lost from the log.
+      if: ${{ always() && (steps.verify.outcome == 'failure' || steps.version.outcome == 'failure' || steps.outcome.outputs.uncertain == 'yes') }}
       shell: bash
       run: |
         if [ "${{ steps.rollback.outcome }}" = "success" ]; then
