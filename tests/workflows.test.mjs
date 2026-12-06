@@ -310,7 +310,8 @@ test('the credential lives in one approved job, not a second job that receives i
   const prod = readFileSync(resolve(workflowsDir, 'deploy.yml'), 'utf8');
   const staging = readFileSync(resolve(workflowsDir, 'deploy-staging.yml'), 'utf8');
   for (const [name, raw] of [['production', prod], ['staging', staging]]) {
-    const jobs = raw.split(String.fromCharCode(10)).filter((l) => /^  [a-z-]+:$/.test(l));
+    const body = raw.slice(raw.search(/^jobs:/m));
+    const jobs = body.split(String.fromCharCode(10)).map((l) => l.endsWith(String.fromCharCode(13)) ? l.slice(0, -1) : l).filter((l) => l.startsWith('  ') && !l.startsWith('    ') && l.trim().endsWith(':'));
     assert.equal(jobs.length, 1, `${name}: exactly one job, found ${jobs.join(', ')}`);
     assert.ok(raw.includes('environment:'), `${name}: the job declares the environment`);
     assert.ok(raw.includes('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}'), `${name}: credential enters this job only`);
@@ -684,4 +685,27 @@ test('sanitisation is exercised against real leak shapes', async () => {
   const out = `${r.stdout || ''}${r.stderr || ''}`;
   assert.equal(r.status, 0, `sanitisation scenarios failed: ${out.slice(-500)}`);
   assert.match(out, /10\/10 sanitisation cases passed/);
+});
+
+test('recovery runs even when an earlier step failed the job', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  const lines = raw.split(String.fromCharCode(10));
+  const i = lines.findIndex((l) => l.includes('id: recovery'));
+  const cond = lines.slice(i, i + 6).find((l) => l.trim().startsWith('if:')) || '';
+  assert.ok(cond.includes('always() && steps.rollback.outcome'), 'the condition itself must call always(), not a comment above it');
+});
+
+test('a skipped recovery is recorded as not-attempted, not as a failure', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  assert.ok(raw.includes('RECOVERY_OUTCOME: ${{ steps.recovery.outcome }}'), 'the raw outcome is what the ledger reads');
+  assert.ok(raw.includes('recovery_result = "pass" if rec == "success"'), 'derived in one place, from the outcome');
+  assert.ok(!raw.includes("os.environ[\"RECOVERY_RESULT\"]"), 'no pre-baked string that cannot tell skipped from failed');
+});
+
+test('the failure explanation runs even when the job is already red', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  const lines = raw.split(String.fromCharCode(10));
+  const i = lines.findIndex((l) => l.includes('Fail the run if the release did not verify'));
+  const cond = lines.slice(i, i + 6).find((l) => l.trim().startsWith('if:')) || '';
+  assert.ok(cond.includes('always()'), 'otherwise the ::error:: annotation is skipped on the uncertain path');
 });
