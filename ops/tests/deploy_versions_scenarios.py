@@ -70,13 +70,27 @@ def main():
     results.append(case("wrangler --json array, tagged new version", 0, c_ok_array))
 
     def c_no_tag(tmp, mod):
+        # One new version, but nothing proves it belongs to this release: another
+        # deployment could have landed between the snapshot and the read.
         payload = wrangler_array(["v2", "v1"])
         after = write(tmp, "after.json", payload)
-        before = write(tmp, "before.txt", "v1\n")
+        before = write(tmp, "before.txt", "v1" + chr(10))
         r = run(["pick", "--before", before, "--after", after, "--sha", SHA])
-        return (r.returncode == 0 and r.stdout.strip() == "v2"), r.stdout.strip()
+        ok = (r.returncode != 0 and r.stdout.strip() == ""
+              and ("carries tag" in r.stderr or "set difference alone" in r.stderr))
+        return ok, (r.stderr.strip()[:70] or "accepted an untagged version")
 
-    results.append(case("array without tag, exactly one new version", 0, c_no_tag))
+    results.append(case("one new version with no matching tag fails closed", 1, c_no_tag))
+
+    def c_other_tag(tmp, mod):
+        # Somebody else's release carried a different tag and is the only new version.
+        payload = wrangler_array(["v2", "v1"], tags={"v2": "other-sha"})
+        after = write(tmp, "after.json", payload)
+        before = write(tmp, "before.txt", "v1" + chr(10))
+        r = run(["pick", "--before", before, "--after", after, "--sha", SHA])
+        return (r.returncode != 0 and r.stdout.strip() == ""), r.stderr.strip()[:70]
+
+    results.append(case("a differently tagged new version is not ours", 1, c_other_tag))
 
     def c_dupes(tmp, mod):
         payload = wrangler_array(["v3", "v2", "v1"], tags={"v3": SHA, "v2": SHA})

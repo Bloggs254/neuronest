@@ -12,8 +12,9 @@ Subcommands
     check <json-file>                  validate the shape, exit 1 with a clear message
 
 `pick` accepts a version only when it is tagged with the commit AND absent from the
-pre-deploy snapshot AND unique. Several candidates, or none, exit non-zero: recency
-alone proves nothing when another deployment may be in flight.
+pre-deploy snapshot AND unique. A set difference alone is never accepted: if the tag is
+missing, the run fails closed even when exactly one new version appeared. Several
+candidates, or none, also exit non-zero.
 """
 import argparse
 import json
@@ -74,7 +75,16 @@ def tag_of(version):
 
 
 def pick(before_ids, versions, sha):
-    """Return the id of the version created by this release, or raise SystemExit."""
+    """Return the id of the version created by this release.
+
+    Both conditions are mandatory and both must be unique:
+      * the version carries this commit's tag annotation, and
+      * the version is absent from the pre-deploy snapshot.
+
+    A set difference alone is never enough. Another deployment can land between the
+    snapshot and the read, and then the single new version is somebody else's release.
+    Refusing to guess is the only safe outcome.
+    """
     tagged = [v["id"] for v in versions if tag_of(v) == sha]
     new = [v["id"] for v in versions if v["id"] not in before_ids]
     mine = [v for v in tagged if v in new]
@@ -85,10 +95,13 @@ def pick(before_ids, versions, sha):
         raise SystemExit(f"ambiguous: {len(mine)} new versions carry tag {sha}; refusing to guess")
     if len(new) == 0:
         raise SystemExit("deploy reported success but created no new version")
-    if len(new) == 1 and not tagged:
-        return new[0], "set difference (no tag annotation returned)"
+    if not tagged:
+        raise SystemExit(
+            f"no version carries tag {sha}; {len(new)} new version(s) appeared. "
+            "A set difference alone cannot prove this release owns them."
+        )
     raise SystemExit(
-        f"ambiguous: {len(new)} new version(s), {len(mine)} attributable to this release"
+        f"ambiguous: {len(new)} new version(s), none of them tagged {sha}"
     )
 
 

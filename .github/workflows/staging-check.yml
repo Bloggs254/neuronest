@@ -33,11 +33,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Credential scope (staging Worker reachable, production and Mbote denied)
+      - name: Credential scope (staging reachable, production and both Mbote Workers denied)
+        env:
+          ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          set -uo pipefail
-          MBOTE_WORKERS="neuronest mbote-supply-system mbote-supply-demo" \
-            sh ops/verify-token-scope.sh | tee "$RUNNER_TEMP/scope.txt"
+          # errexit matters here: without it a failed scope check would print FAIL lines and
+          # the job would carry on to the next step and still report success. The raw output
+          # goes to a file so only the sanitised rendering reaches the log, and a non-zero
+          # scope check fails the job after that rendering is shown.
+          set -euo pipefail
+          raw="$RUNNER_TEMP/scope.raw"
+          if ! MBOTE_WORKERS="neuronest mbote-supply-system mbote-supply-demo"                sh ops/verify-token-scope.sh > "$raw" 2>&1; then
+            echo "::error::Credential scope check failed. Sanitised output follows."
+            python3 ops/sanitise_scope.py "$raw" || true
+            exit 1
+          fi
+          python3 ops/sanitise_scope.py "$raw"
 
       - name: Version list parses (real API shape, tested parser)
         run: |

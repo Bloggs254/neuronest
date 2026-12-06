@@ -587,7 +587,7 @@ test('the version parser is exercised against real response shapes', async () =>
   if (r.error && r.error.code === 'ENOENT') r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
   const out = `${r.stdout || ''}${r.stderr || ''}`;
   assert.equal(r.status, 0, `parser scenarios failed: ${out.slice(-600)}`);
-  assert.match(out, /9\/9 version-identification cases passed/);
+  assert.match(out, /10\/10 version-identification cases passed/);
 });
 
 test('staging is isolated, read-only and separately activated', () => {
@@ -656,4 +656,32 @@ test('artifact names do not depend on values written through GITHUB_ENV', () => 
   assert.ok(!raw.includes('${{ env.POINTER }}'), 'env.POINTER is empty for the same reason');
   assert.ok(raw.includes('name: deploy-history${{ inputs.ledger_suffix }}'), 'the ledger artifact is named from the input');
   assert.ok(raw.includes('name: last-known-good${{ inputs.ledger_suffix }}'), 'the pointer artifact is named from the input');
+});
+
+test('the scope check cannot pass silently, and its output is sanitised', () => {
+  const raw = readFileSync(resolve(workflowsDir, 'staging-check.yml'), 'utf8');
+  assert.ok(raw.includes('set -euo pipefail'), 'errexit is required, not just nounset and pipefail');
+  assert.ok(raw.includes('if ! MBOTE_WORKERS='), 'the script result is tested, not piped away');
+  assert.ok(raw.includes('Credential scope check failed'), 'failure is announced');
+  assert.ok(raw.includes('exit 1'), 'failure terminates the job');
+  assert.ok(raw.includes('sanitise_scope.py'), 'only the sanitised rendering reaches the log');
+  const live = raw.split(String.fromCharCode(10)).filter((l) => l.trim().startsWith('sh ops/verify-token-scope.sh') && !l.includes('>'));
+  assert.equal(live.length, 0, 'the raw output must not go straight to the log');
+});
+
+test('the scale of a set difference is never accepted on its own', () => {
+  const mod = readFileSync(resolve(root, 'ops', 'deploy_versions.py'), 'utf8');
+  assert.ok(mod.includes('carries tag'), 'a missing tag is an explicit refusal');
+  assert.ok(mod.includes('set difference alone cannot prove'), 'the reason is stated');
+  assert.ok(!mod.includes('set difference (no tag annotation returned)'), 'the old fallback is gone');
+});
+
+test('sanitisation is exercised against real leak shapes', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const script = resolve(root, 'ops', 'tests', 'sanitise_scenarios.py');
+  let r = spawnSync('python3', [script], { encoding: 'utf8', timeout: 120000 });
+  if (r.error && r.error.code === 'ENOENT') r = spawnSync('python', [script], { encoding: 'utf8', timeout: 120000 });
+  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  assert.equal(r.status, 0, `sanitisation scenarios failed: ${out.slice(-500)}`);
+  assert.match(out, /8\/8 sanitisation cases passed/);
 });
