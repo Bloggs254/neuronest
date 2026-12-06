@@ -636,3 +636,24 @@ test('the rollback names its Worker too, so a staging rollback cannot reach prod
   assert.ok(rb, 'a rollback command exists');
   assert.ok(rb.includes('--name "${{ inputs.worker_name }}"'), "the rollback must name the worker the caller chose");
 });
+
+test('every composite step that runs a command declares its shell', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  const lines = raw.split(String.fromCharCode(10));
+  const offenders = [];
+  lines.forEach((line, i) => {
+    if (!/^      run: /.test(line)) return;
+    let j = i;
+    while (j > 0 && !/^    - /.test(lines[j])) j -= 1;
+    if (!lines.slice(j, i + 1).some((l) => /^      shell: /.test(l))) offenders.push(lines[j].trim());
+  });
+  assert.deepEqual(offenders, [], `steps missing shell: ${offenders.join(', ')}`);
+});
+
+test('artifact names do not depend on values written through GITHUB_ENV', () => {
+  const raw = readFileSync(resolve(root, '.github', 'actions', 'release', 'action.yml'), 'utf8');
+  assert.ok(!raw.includes('${{ env.LEDGER }}'), 'env.LEDGER is empty: GITHUB_ENV does not feed the env context');
+  assert.ok(!raw.includes('${{ env.POINTER }}'), 'env.POINTER is empty for the same reason');
+  assert.ok(raw.includes('name: deploy-history${{ inputs.ledger_suffix }}'), 'the ledger artifact is named from the input');
+  assert.ok(raw.includes('name: last-known-good${{ inputs.ledger_suffix }}'), 'the pointer artifact is named from the input');
+});

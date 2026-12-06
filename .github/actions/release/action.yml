@@ -114,12 +114,6 @@ runs:
           echo "::notice::Approved by $BY"
         fi
 
-    - name: Check out the approved commit
-      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      with:
-        ref: ${{ inputs.sha }}
-        persist-credentials: false
-
     - name: Read the rollback target before touching anything
       id: previous
       env:
@@ -198,6 +192,7 @@ runs:
         echo "Artifact for $SHA taken from CI run $CI_RUN; deploying exactly what CI built and tested."
 
     - name: Assert the artifact still carries its deploy config
+      shell: bash
       run: node scripts/deploy-config.mjs --check
 
     - name: Snapshot Worker versions before deploying
@@ -451,7 +446,7 @@ runs:
       if: ${{ always() }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: ${{ env.LEDGER }}
+        name: deploy-history${{ inputs.ledger_suffix }}
         path: deploy-history.jsonl
         if-no-files-found: error
         retention-days: 90
@@ -460,7 +455,7 @@ runs:
       if: ${{ always() && hashFiles('last-known-good.txt') != '' }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: ${{ env.POINTER }}
+        name: last-known-good${{ inputs.ledger_suffix }}
         path: last-known-good.txt
         if-no-files-found: warn
         retention-days: 90
