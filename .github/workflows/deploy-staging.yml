@@ -1,0 +1,42 @@
+# Deploy staging - rehearsal target. Same implementation as production, different worker,
+# environment, credential, ledger and pointer. It cannot reach neuronest.co.ke and cannot
+# read the production secret: the environment it declares holds only the staging token.
+#
+# Activation: STAGING_ENABLED must be exactly 'true'. Independent of DEPLOY_ENABLED.
+
+name: Deploy staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      simulation:
+        description: "Rehearsal: none | fail-verify | uncertain | bad-shape"
+        required: false
+        default: none
+        type: choice
+        options: [none, fail-verify, uncertain, bad-shape]
+      sha:
+        description: "Commit to release (defaults to the tip of the branch the run is started from)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  staging:
+    name: Staging release
+    if: ${{ vars.STAGING_ENABLED == 'true' }}
+    uses: ./.github/workflows/deploy-target.yml
+    with:
+      worker_name: neuronest-staging
+      base_url: https://neuronest-staging.wambuguj001.workers.dev
+      target_environment: staging
+      sha: ${{ inputs.sha != '' && inputs.sha || github.sha }}
+      ci_run_id: ""
+      ledger_suffix: "-staging"
+      artifact_suffix: ""
+      seed_pointer: ops/last-known-good-staging.json
+      simulation: ${{ inputs.simulation }}
