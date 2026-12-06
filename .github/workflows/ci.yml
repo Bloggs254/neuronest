@@ -29,6 +29,10 @@ jobs:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          # Build the commit under test, not the merge commit GitHub synthesises for a pull
+          # request. The artifact is named after this commit and the deploy resolver proves
+          # the run's head_sha equals it, so the bytes must correspond to it too.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Set up Node 24
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -46,6 +50,10 @@ jobs:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          # Build the commit under test, not the merge commit GitHub synthesises for a pull
+          # request. The artifact is named after this commit and the deploy resolver proves
+          # the run's head_sha equals it, so the bytes must correspond to it too.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Set up Node 24
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -71,7 +79,11 @@ jobs:
       - name: Upload dist artifact (keyed by commit SHA)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: dist-${{ github.sha }}
+          # On a pull request, github.sha is the merge commit, which nothing else records;
+          # the tested commit is the PR head. Naming the artifact after the head keeps the
+          # artifact, the commit and the CI run's head_sha in agreement, which is what lets
+          # staging preview an unmerged candidate with an exact provenance check.
+          name: dist-${{ github.event.pull_request.head.sha || github.sha }}
           retention-days: 7
           path: dist
           if-no-files-found: error
