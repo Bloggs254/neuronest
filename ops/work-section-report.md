@@ -38,3 +38,22 @@ No horizontal overflow at any width; thumbnails render at exactly 16:9 (1.778), 
   `build:production` social-preview/metadata step — unrelated to a content/CSS edit.
 - Image files left as-is (≤94 KB, two of three already WebP); no srcset generated since
   `object-fit: cover` crops instead of distorts. Only 1440/1024/390 visually checked.
+
+## Caching correction (added after the staging preview)
+
+The staging preview deployed correctly but a returning visitor saw the old layout: `/assets/*`
+was served `Cache-Control: public, max-age=31536000, immutable` with **unhashed** URLs, so a
+browser kept the pre-change stylesheet for a year and styled the new markup with it.
+
+- `config/deploy/headers.txt` (copied to `dist/_headers` by deploy-config): `/assets/*` and
+  `/fonts/*` are now `public, max-age=0, must-revalidate`. No rule caches an unhashed URL as
+  immutable; the misleading "Hashed, immutable assets" comment is corrected, and the file
+  records content-hashing as a future optimisation.
+- One-time URL version marker `?v=20261206` on every `assets/css/*.css` and `assets/js/*.js`
+  reference across all 23 pages (83 references), so a browser holding the old immutable copy
+  has no cache entry for the new URL and fetches it immediately.
+- `tests/caching.test.mjs` (5 tests): no immutable directive on unhashed assets, source and
+  built headers agree, every page versions its CSS/JS with one marker, six security headers
+  preserved. Suite: 159 tests, 0 failures.
+- Rendered in Chromium at 1440: 3 columns, cards 384x605, section 905 px, stylesheet requested
+  as `assets/css/site.css?v=20261206`.
