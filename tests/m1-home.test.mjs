@@ -101,7 +101,7 @@ test('mobile navigation is closed on first paint and expands without covering th
   assert.match(css, /\.site-header #nav\.open\{display:flex\}/);
   assert.match(css, /\.site-header\.menu-open \.hdr-in\{height:auto;min-height:76px/);
   assert.match(js, /header\.classList\.toggle\('menu-open', open\)/);
-  assert.match(html, /<noscript><link rel="stylesheet" href="assets\/css\/noscript\.css"><\/noscript>/);
+  assert.match(html, /<noscript><link rel="stylesheet" href="assets\/css\/noscript\.css(\?v=[^"]*)?"><\/noscript>/);
   assert.match(css, /@media\(max-width:760px\)\{h1,h2\{letter-spacing:-\.035em\}h1\{line-height:1\.08\}/);
 });
 test('licensed WOFF2 files have correct signatures and pinned hashes', () => {
