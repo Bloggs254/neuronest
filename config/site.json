@@ -2,5 +2,8 @@
   "siteUrl": "https://neuronest.co.ke/",
   "productionDomain": "neuronest.co.ke",
   "searchConsoleVerification": "[TODO: verification token]",
-  "localBusinessAddress": "[TODO: address for LocalBusiness schema]"
+  "localBusinessAddress": "[TODO: address for LocalBusiness schema]",
+  "contactPhoneDisplay": "+254 747 700 610",
+  "contactPhoneE164": "+254747700610",
+  "contactWhatsAppUrl": "https://wa.me/254747700610"
 }

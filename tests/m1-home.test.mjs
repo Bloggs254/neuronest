@@ -1,4 +1,10 @@
 import test from 'node:test';
+
+// Approved contact channels (single source: config/site.json).
+const SITE_CONFIG = JSON.parse(readFileSync(new URL('../config/site.json', import.meta.url), 'utf8'));
+const PAGE_TEL = `tel:${SITE_CONFIG.contactPhoneE164}`;
+const PAGE_WA = SITE_CONFIG.contactWhatsAppUrl;
+
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -25,7 +31,17 @@ test('contact section publishes the approved address and the enquiry form is hel
   assert.doesNotMatch(html, /privacy and data-handling review/);
   assert.match(html, /mailto:hello@neuronest\.co\.ke/);
   assert.ok(existsSync(new URL('../src/partials/contact-form.html', import.meta.url)), 'held-back form implementation must stay in the repository');
-  assert.doesNotMatch(html, /wa\.me|tel:|feedback\.js|app\.js|gsap|art-motion|nest-sculpture|data-service=|\?service=/i);
+  // Contact channels are limited to the approved set: one email, one call link and one
+  // WhatsApp link. Anything else (another number, gmail, an inquiry form) must fail.
+  const telHrefs = [...html.matchAll(/href="(tel:[^"]+)"/gi)].map(m => m[1]);
+  const waHrefs = [...html.matchAll(/href="(https:\/\/wa\.me\/[^"]+)"/gi)].map(m => m[1]);
+  assert.ok(telHrefs.length >= 1, 'the Call card must carry a tel link');
+  assert.ok(waHrefs.length >= 1, 'the WhatsApp card must carry a wa.me link');
+  for (const href of telHrefs) assert.equal(href, PAGE_TEL, 'only the approved call link is allowed');
+  for (const href of waHrefs) assert.equal(href, PAGE_WA, 'only the approved WhatsApp link is allowed');
+  assert.doesNotMatch(html, /wa\.me\/(?!254747700610)/i, 'unapproved WhatsApp target');
+  assert.doesNotMatch(html, /tel:(?!\+254747700610)/i, 'unapproved call target');
+  assert.doesNotMatch(html, /neuronest@gmail\.com|feedback\.js|app\.js|gsap|art-motion|nest-sculpture|data-service=|\?service=/i);
   for (const m of html.matchAll(/mailto:([^"?]+)/gi)) assert.equal(m[1].toLowerCase(), 'hello@neuronest.co.ke', 'unapproved contact address');
   assert.match(html, /connect-src 'none'/);
   assert.match(html, /form-action 'none'/);

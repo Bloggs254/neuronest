@@ -21,7 +21,7 @@ const approvedOrganizationDescription="NeuroNest is a Kenyan technology brand th
 const supersededFounderWording=/I am the founder|four years in finance|internet service provider|not an engineer|not named on this page|Me\. I build it using AI systems I operate and direct\./i;
 
 test('all pages carry unique metadata derived from the configured site URL',()=>{
-  const htmlFiles=pages();assert.equal(htmlFiles.length,23);const titles=new Set(),descriptions=new Set();
+  const htmlFiles=pages();assert.equal(htmlFiles.length,18);const titles=new Set(),descriptions=new Set();
   for(const file of htmlFiles){
     const html=readFileSync(file,'utf8');const route=relative(root,file).replaceAll('\\','/');
     assert.match(html,/<html lang="en-KE">/);
@@ -37,10 +37,17 @@ test('all pages carry unique metadata derived from the configured site URL',()=>
   }
 });
 
-test('guide index is public while placeholder guides remain noindex and outside sitemap',()=>{
+test('unfinished guides are withheld from the deployed tree and preserved in the repository',()=>{
   assert.doesNotMatch(read('guides/index.html'),/noindex/);
   for(const slug of guideSlugs){
-    const html=read(`guides/${slug}/index.html`);assert.match(html,/<meta name="robots" content="noindex, follow">/);assert.match(html,/\[TODO: Nora's reviewed copy\]/);assert.match(html,/5 min read · Last reviewed 2026-11-28/);assert.match(html,/href="\.\.\/\.\.\/index\.html#contact"/);assert.doesNotMatch(read('sitemap.xml'),new RegExp(`guides/${slug}`));
+    // not deployed: dist is the only directory wrangler publishes
+    assert.equal(existsSync(resolve(root,'guides',slug)),false,`${slug} must not be deployed`);
+    // preserved: the rendered page stays in the repository, outside dist
+    const kept=readFileSync(resolve(project,'content','withheld-guides',slug,'index.html'),'utf8');
+    assert.match(kept,/\[TODO: Nora's reviewed copy\]/,`${slug} placeholder must be preserved`);
+    // and nothing links to it from the published site
+    assert.doesNotMatch(read('guides/index.html'),new RegExp(slug));
+    assert.doesNotMatch(read('sitemap.xml'),new RegExp(`guides/${slug}`));
   }
   assert.ok(read('sitemap.xml').includes(`<loc>${new URL('guides/',config.siteUrl).href}</loc>`));
 });
@@ -94,5 +101,5 @@ test('header amber node has load, hover and scroll animations with reduced-motio
 
 test('contact publication is limited to the approved business address',()=>{
   assert.equal(existsSync(resolve(root,'.well-known/security.txt')),false);
-  for(const file of pages()){const t=readFileSync(file,'utf8');assert.doesNotMatch(t,/wa\.me|tel:|neuronest@gmail\.com|254747700610/i,file);for(const m of t.matchAll(/mailto:([^"?]+)/gi))assert.equal(m[1].toLowerCase(),'hello@neuronest.co.ke',`unapproved contact address in ${file}`);}
+  for(const file of pages()){const t=readFileSync(file,'utf8');assert.doesNotMatch(t,/neuronest@gmail\.com/i,file);for(const m of t.matchAll(/href="(tel:[^"]+)"/gi))assert.equal(m[1],'tel:+254747700610',`unapproved call link in ${file}`);for(const m of t.matchAll(/href="(https:\/\/wa\.me\/[^"]+)"/gi))assert.equal(m[1],'https://wa.me/254747700610',`unapproved WhatsApp link in ${file}`);for(const m of t.matchAll(/mailto:([^"?]+)/gi))assert.equal(m[1].toLowerCase(),'hello@neuronest.co.ke',`unapproved contact address in ${file}`);}
 });
