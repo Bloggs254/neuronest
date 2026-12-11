@@ -94,5 +94,5 @@ test('header amber node has load, hover and scroll animations with reduced-motio
 
 test('contact publication is limited to the approved business address',()=>{
   assert.equal(existsSync(resolve(root,'.well-known/security.txt')),false);
-  for(const file of pages()){const t=readFileSync(file,'utf8');assert.doesNotMatch(t,/wa\.me|tel:|neuronest@gmail\.com|254747700610/i,file);for(const m of t.matchAll(/mailto:([^"?]+)/gi))assert.equal(m[1].toLowerCase(),'hello@neuronest.co.ke',`unapproved contact address in ${file}`);}
+  for(const file of pages()){const t=readFileSync(file,'utf8');assert.doesNotMatch(t,/neuronest@gmail\.com/i,file);for(const m of t.matchAll(/href="(tel:[^"]+)"/gi))assert.equal(m[1],'tel:+254747700610',`unapproved call link in ${file}`);for(const m of t.matchAll(/href="(https:\/\/wa\.me\/[^"]+)"/gi))assert.equal(m[1],'https://wa.me/254747700610',`unapproved WhatsApp link in ${file}`);for(const m of t.matchAll(/mailto:([^"?]+)/gi))assert.equal(m[1].toLowerCase(),'hello@neuronest.co.ke',`unapproved contact address in ${file}`);}
 });
