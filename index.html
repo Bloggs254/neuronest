@@ -217,7 +217,19 @@
       <p class="product-kind">Contact</p>
       <h2 class="contact-heading">Let’s talk about your business.</h2>
       <p class="contact-lede">Whether you need a website, an AI assistant or a better way to run your business, we’d love to hear from you.</p>
-      <div class="contact-statement">
+      <details class="nn-plan" hidden><summary>Plan my project</summary>
+ <p>Prepare a message here, then copy it to your preferred contact channel. Leave out personal details. Nothing is sent or saved by this planner.</p>
+ <label>Service<select name="service"><option value="unsure">Help me decide</option><option value="web">Website</option><option value="system">Business system</option><option value="assistant">AI assistant</option></select></label>
+ <label>What needs to change?<textarea name="need" maxlength="800" rows="3"></textarea></label>
+ <label>What would success look like?<input name="target" maxlength="180"></label>
+ <label>Preferred timing<input name="deadline" maxlength="100"></label>
+ <div hidden>
+ <label>Number of pages<input name="pages" type="number" min="1"></label>
+ <label>Catalogue items<input name="items" type="number" min="0" value="0"></label>
+ <label><input name="form" type="checkbox"> Booking or quote form</label>
+ <label><input name="custom" type="checkbox"> Checkout, integrations or custom features</label></div>
+ <label>Enquiry preview<textarea readonly rows="8"></textarea></label>
+ <button type="button">Copy enquiry</button> <small role="status"></small></details><div class="contact-statement">
         <span class="contact-statement-rule" aria-hidden="true"></span>
         <p>Smart technology. Real business impact.</p>
       </div>

@@ -53,24 +53,9 @@ export function scope(d) {
   return {title,estimate,sections,note,amount};
 }
 
-const anchor=document.querySelector('.contact-statement');
-if(anchor){
- const box=document.createElement('details');
- box.className='nn-plan';
- box.innerHTML=`<summary>Plan my project</summary>
- <p>Prepare a message here, then copy it to your preferred contact channel. Leave out personal details. Nothing is sent or saved by this planner.</p>
- <label>Service<select name="service"><option value="unsure">Help me decide</option><option value="web">Website</option><option value="system">Business system</option><option value="assistant">AI assistant</option></select></label>
- <label>What needs to change?<textarea name="need" maxlength="800" rows="3"></textarea></label>
- <label>What would success look like?<input name="target" maxlength="180"></label>
- <label>Preferred timing<input name="deadline" maxlength="100"></label>
- <div hidden>
- <label>Number of pages<input name="pages" type="number" min="1"></label>
- <label>Catalogue items<input name="items" type="number" min="0" value="0"></label>
- <label><input name="form" type="checkbox"> Booking or quote form</label>
- <label><input name="custom" type="checkbox"> Checkout, integrations or custom features</label></div>
- <label>Enquiry preview<textarea readonly rows="8"></textarea></label>
- <button type="button">Copy enquiry</button> <small role="status"></small>`;
- anchor.before(box);
+const box = document.querySelector('.nn-plan');
+if(box){
+ box.hidden=false;
  const preview=box.querySelector('[readonly]'),feedback=box.querySelector('small');
  function render(){
   const data={budget:'',client:''};

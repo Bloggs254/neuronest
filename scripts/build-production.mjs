@@ -36,6 +36,8 @@ const shared=await readFile(path.join(root,'local/brief/scope.mjs'),'utf8');
 const planner=await readFile(path.join(root,'src/planner.js'),'utf8');
 await writeFile(path.join(dist,'assets/js/planner.js'),shared+'\n'+planner);
 let home=await readFile(path.join(dist,'index.html'),'utf8');
+const panel=await readFile(path.join(root,'src/partials/planner.html'),'utf8');
+home=home.replace(/<details class="nn-plan"[\s\S]*?<\/details>/g,'').replace('<div class="contact-statement">',()=>panel+'<div class="contact-statement">');
 if(!home.includes('assets/js/planner.js')) home=home.replace('</head>', '<link rel="stylesheet" href="assets/css/planner.css"><script type="module" src="assets/js/planner.js"></script></head>');
 home=home
   .replace('<strong>Local review only.</strong> These package prices and scopes are provisional and await owner approval. They are not an offer or a quote.','<strong>Indicative website packages.</strong> Final scope and quotation are confirmed after we understand the project.')
