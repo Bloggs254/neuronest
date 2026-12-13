@@ -50,5 +50,5 @@ export function scope(d) {
   sections.push(['Questions for the client',questions.map(q=>'• '+q).join('\n')]);
   const estimate=amount?'KES '+amount.toLocaleString('en-KE')+' · '+days+' working days after assets arrive':'Estimate pending discovery';
   const note=amount?'Indicative only. Domain and business email are separate. Confirm scope and fees in writing.':'Agree on scope before committing to price or timing.';
-  return {title,estimate,sections,note};
+  return {title,estimate,sections,note,amount};
 }

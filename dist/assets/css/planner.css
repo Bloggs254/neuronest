@@ -1,0 +1,8 @@
+.nn-plan{margin:24px 0;background:var(--offwhite);color:var(--indigo);padding:16px 20px;border-radius:14px;font:15px/1.5 var(--font-body);text-align:left}
+.nn-plan summary,.nn-plan button{cursor:pointer;font:700 16px var(--font-head)}
+.nn-plan summary{padding:10px 0}
+.nn-plan label,.nn-plan p{display:block;margin:14px 0;color:var(--indigo);font:500 15px/1.5 var(--font-body)}
+.nn-plan :is(input:not([type=checkbox]),textarea,select){display:block;width:100%;margin:5px 0;padding:10px;background:white;color:var(--indigo);border:1px solid var(--slate);border-radius:8px;font:16px/1.45 var(--font-body)}
+.nn-plan input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+.nn-plan button{padding:14px;background:var(--amber);color:var(--indigo);border:0;border-radius:8px}
+.nn-plan small{display:block;margin-top:6px}
