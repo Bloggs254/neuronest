@@ -1,5 +1,7 @@
 # NeuroNest
 
+[Studio CRM and website planner review](docs/crm/README.md) · Run `npm run crm:demo` for a disposable local walkthrough.
+
 Responsive, buildless technology-studio website with a homepage, five service pages, a studio-demo hub, five working demo pages, an inventory-project page and a privacy page. Serve `dist` over HTTP using `node serve.mjs` and open http://127.0.0.1:4173.
 
 ## Working features
