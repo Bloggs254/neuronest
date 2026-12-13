@@ -16,6 +16,7 @@
     "crm:seed": "node server/crm/main.mjs seed",
     "crm:backup": "node server/crm/main.mjs backup",
     "crm:restore": "node server/crm/main.mjs restore",
-    "crm:test": "node --test tests/crm*.test.mjs"
+    "crm:test": "node --test tests/crm*.test.mjs",
+    "crm:demo": "node server/crm/demo.mjs"
   }
 }

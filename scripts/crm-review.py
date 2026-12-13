@@ -1,3 +1,4 @@
+from datetime import date,timedelta
 """Local synthetic smoke test. Requires Python Playwright and Chromium."""
 from playwright.sync_api import sync_playwright
 from pathlib import Path
@@ -37,10 +38,10 @@ with tempfile.TemporaryDirectory(suffix='-sample') as root,sync_playwright() as 
    p.evaluate('document.fonts.ready');fit()
    if w in [390,1440]:p.screenshot(path=out/f'CRM-{w}.png',full_page=True)
    click('Pipeline');fit();click('Board view');fit();click('List view');click('Today')
-  click('Acacia Repairs')
+  click('Acacia Repairs · Sample')
   click('Add note');fill(text='PRIVATE SENTINEL');submit()
   click('Create brief');fill(target='Let visitors request a repair quote from a phone.',dependencies='Client supplies photographs and approves copy.',exclusions='No checkout or payment processing.');submit()
-  click('Prepare proposal');fill(valid='2099-01-01',payment='KES 25,000 deposit and KES 40,000 at handover.');submit()
+  click('Prepare proposal');fill(valid=(date.today()+timedelta(days=30)).isoformat(),payment='KES 25,000 deposit and KES 40,000 at handover.');submit()
   click('Approve proposal');submit()
   p.get_by_role('button',name='Proposal 1').first.click()
   assert 'PRIVATE SENTINEL' not in p.locator('dialog').inner_text()
@@ -50,9 +51,9 @@ with tempfile.TemporaryDirectory(suffix='-sample') as root,sync_playwright() as 
   click('Print / PDF')
   p.evaluate("document.querySelector('#paper').innerHTML=window.sample")
   p.pdf(path=out/'Proposal.pdf',format='A4',margin=dict(top='18mm',bottom='18mm',left='18mm',right='18mm'))
-  click('Record external delivery');fill(due='2099-01-01');submit()
-  click('Record acceptance');fill(due='2099-02-01',evidence='Sample acceptance');submit()
-  click('New invoice');fill(number='NN-SAMPLE-01',due='2099-02-01');submit()
+  click('Record external delivery');fill(due=(date.today()+timedelta(days=30)).isoformat());submit()
+  click('Record acceptance');fill(due=(date.today()+timedelta(days=45)).isoformat(),evidence='Sample acceptance');submit()
+  click('New invoice');fill(number='NN-SAMPLE-01',due=(date.today()+timedelta(days=45)).isoformat());submit()
   click('Record payment');fill(reference='Sample deposit',amount='25000');submit()
   click('Finance');p.get_by_text('KES 40,000 due').wait_for();fit()
   click('Sign out');p.get_by_text('Owner sign-in').wait_for()
