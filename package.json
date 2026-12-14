@@ -8,6 +8,16 @@
     "m2:local": "node local/inquiry-server.mjs",
     "inquiry:server": "node server/inquiry-server.mjs",
     "m4:readiness": "node scripts/m4-readiness.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "crm:dev": "node server/crm/main.mjs serve",
+    "crm:migrate": "node server/crm/main.mjs migrate",
+    "crm:setup": "node server/crm/main.mjs setup",
+    "crm:reset": "node server/crm/main.mjs reset",
+    "crm:seed": "node server/crm/main.mjs seed",
+    "crm:backup": "node server/crm/main.mjs backup",
+    "crm:restore": "node server/crm/main.mjs restore",
+    "crm:test": "node --test tests/crm*.test.mjs",
+    "crm:demo": "node server/crm/demo.mjs",
+    "crm:orion": "node server/crm/orion.mjs"
   }
 }

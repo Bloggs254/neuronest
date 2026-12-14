@@ -1,0 +1,21 @@
+[Unit]
+Description=Private NeuroNest owner CRM
+After=network.target
+
+[Service]
+User=neuronest
+WorkingDirectory=/opt/neuronest
+StateDirectory=neuronest
+StateDirectoryMode=0700
+EnvironmentFile=-/etc/neuronest/providers.env
+Environment=NN_CRM_HOME=/var/lib/neuronest NN_CRM_ORIGIN=https://crm.neuronest.co.ke CRM_PORT=4191
+ExecStart=/usr/bin/env node server/crm/main.mjs
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
