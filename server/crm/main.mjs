@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { resolve, join, relative, isAbsolute, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { open, hash } from './store.mjs';
@@ -12,8 +12,9 @@ process.umask(0o077);
 const env = process.env.NN_DISPOSABLE === '1' ? {} : process.env;
 const cmd = process.argv[2] || 'serve';
 const dir = resolve(process.env.NN_CRM_HOME || join(homedir(), '.neuronest-crm'));
+const location = relative(process.cwd(), dir);
 check(
-  !dir.startsWith(process.cwd() + '/') && dir !== process.cwd(),
+  isAbsolute(location) || location === '..' || location.startsWith('..' + sep),
   'Choose a private folder outside the repository.',
 );
 mkdirSync(dir, { recursive: true, mode: 0o700 });
