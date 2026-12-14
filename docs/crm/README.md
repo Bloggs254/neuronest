@@ -1,4 +1,5 @@
 # NeuroNest CRM v1 review
+See [the connection guide](INTEGRATIONS.md) for Orion reports, project drafts, optional providers and activation checks.
 
 ## Start here
 
@@ -52,7 +53,7 @@ For rollback stop all CRM writers. Preserve the existing data directory includin
 - src/partials/planner.html, src/planner.js and dist/assets/css/planner.css supply the visitor planner. scripts/build-production.mjs bundles the shared scope rules. scripts/sync-public.mjs mirrors approved public assets. Use npm run build:production after edits.
 - server/crm/main.mjs handles the local commands, static allowlist, owner sessions and same-origin JSON API. server/crm/store.mjs defines the SQLite schema, audit events and transactional mutations. server/crm/domain.mjs enforces stage changes, proposal terms, invoices and payment limits.
 - Accounts contain contacts. Each opportunity references an account and contains its tasks, immutable brief and proposal snapshots, project, invoices and payments as a versioned JSON document. Invoice numbers and request keys have independent unique indexes. This is a small studio design. Concurrent changes reject stale versions. Copy an unsaved draft before refreshing on a conflict. Only the latest recorded close counts for a reopened opportunity.
-- private/crm contains the interface, period calculations and local follow-up templates. Future agents may suggest drafts through a read-only adapter with redacted inputs, no API keys in the browser and explicit founder review. No live agent delegation, email, external AI, analytics, subscription billing or payment integration is enabled.
+- private/crm contains the interface, period calculations and local follow-up templates. Optional connections are off by default. Model requests require explicit selection. Server credentials stay outside the browser.
 - Finance periods use Nairobi dates. Receipts and reversals belong to their respective periods. Outstanding balances cover all dates. Expenses are recorded manually. Collections less expenses is a cash indicator, not an accounting profit statement. CSV covers the displayed invoice list. Internal briefs and proposal previews support printing.
 
 ## Validation and release boundary

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 const root = mkdtempSync(join(tmpdir(), 'neuronest-'));
+process.env.NN_DISPOSABLE = '1';
 process.env.NN_CRM_HOME = join(root, 'studio-sample');
 process.env.CRM_PORT ||= '4192';
 process.on('exit', () => rmSync(root, { recursive: true, force: true }));

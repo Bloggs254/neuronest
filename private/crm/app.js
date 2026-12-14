@@ -39,6 +39,7 @@ const paths = {
   Proposals: 'M5 2h10l4 4v16H5z M9 11h6 M9 15h5',
   Projects: 'M2 6h8l2 3h10v12H2z M8 14l3 3 5-5',
   Finance: 'M2 5h20v14H2z M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
+  Orion: 'M3 12h5l3-8 4 16 2-8h4',
   Settings: 'M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M11 16v4',
 };
 let state,
@@ -623,7 +624,8 @@ function delivery(d) {
   const completed = p.steps.filter((s) => s.done).length;
   return section(
     'Delivery · ' + completed + '/' + p.steps.length,
-    `<small>${kes(p.amount)} agreed · Due ${p.due} · ${kes(sum(p.expenses, (x) => x.amount))} expenses</small><progress class="track" max="8" value="${completed}"></progress>` +
+    btn('Build starter', () => starter(d)) +
+      `<small>${kes(p.amount)} agreed · Due ${p.due} · ${kes(sum(p.expenses, (x) => x.amount))} expenses</small><progress class="track" max="8" value="${completed}"></progress>` +
       p.steps
         .map((s, index) =>
           row(
@@ -866,6 +868,101 @@ function finance() {
  <div class="actions">${btn('Issued in period', () => go('Finance')) + btn('All open · ' + kes(outstanding), () => go('Finance', '', 'Open')) + btn('All overdue', () => go('Finance', '', 'Overdue')) + btn('Export CSV', csv)}</div><br>
  ${section(filter ? filter + ' · all dates' : 'Invoices issued in period', list.map(({ d, i }) => invoiceRow(d, i)).join(''))}`;
 }
+function modelChoice(fields) {
+  const provider = state.connections.ai;
+  return provider === 'Local rules'
+    ? ''
+    : input(
+        'useModel',
+        'Send ' + fields + ' to ' + provider + ' for this request. Leave unchecked to work offline.',
+        '',
+        'check',
+      );
+}
+function starter(d) {
+  modal(
+    'Draft a landing page',
+    input('title', 'Public title', '', 'text', true) +
+      input('topic', 'Public description only', '', 'area', true) +
+      modelChoice('title and description'),
+    async (data) => {
+      const draft = await api('build-project', { ...data, deal: d.id });
+      close();
+      showDoc('Internal project plan · ' + draft.provider, draft.plan);
+      dialog.querySelector('footer').insertAdjacentHTML(
+        'afterbegin',
+        btn('Download draft page', () => download('landing-draft.html', draft.html), 'primary'),
+      );
+    },
+    'Create draft',
+  );
+}
+function orion() {
+  const c = state.connections,
+    s = state.summary;
+  const status = (enabled) => (enabled ? 'Configured · unverified' : 'Off');
+  const ask = () =>
+    modal(
+      'Ask about the studio',
+      input('question', 'Ask about leads, tasks, projects or money', '', 'area', true) +
+        modelChoice('your question and studio totals'),
+      async (data) => {
+        const result = await api('ask', data);
+        close();
+        showDoc('Studio answer · ' + result.provider, result.text);
+      },
+      'Ask',
+    );
+  const lookup = () =>
+    modal(
+      'Look up existing M-Pesa checkout',
+      input('checkout', 'CheckoutRequestID', '', 'text', true),
+      async (data) => {
+        const result = await api('check-mpesa', data);
+        close();
+        showDoc(
+          'Daraja · ' + result.mode,
+          result.checkout +
+            ' · ' +
+            result.status +
+            '\n' +
+            result.checked +
+            '\nVerify receipt and amount separately. No balance changed.',
+        );
+      },
+      'Check status',
+    );
+  return (
+    section(
+      'Daily brief · ' + s.day,
+      row('Open opportunities · ' + s.openDeals, kes(s.pipeline * 100)) +
+        row('Tasks due today · ' + s.dueToday, s.overdueTasks + ' overdue') +
+        row('Active projects · ' + s.inDelivery, s.lateProjects + ' late') +
+        row('Collected this month', kes(s.monthCollected * 100)) +
+        row('Outstanding', kes(s.outstanding * 100)) +
+        row('Overdue balance', kes(s.overdueBalance * 100)) +
+        '<div class="actions">' +
+        btn('Ask the studio', ask, 'primary') +
+        btn('Download totals', () => download('orion-' + s.day + '.json', JSON.stringify(s, null, 2))) +
+        btn('Refresh totals', async () => {
+          state = await api('state');
+          render();
+        }) +
+        '</div>',
+    ) +
+    section(
+      'Connections',
+      row('Assistant', c.ai) +
+        row('Orion read access', status(c.orion)) +
+        row('WhatsApp text capture', status(c.whatsapp)) +
+        row('M-Pesa status lookup', c.mpesa) +
+        row('Merchant receipts', status(c.settlement)) +
+        (c.mpesa === 'off' ? '' : btn('Look up checkout', lookup)) +
+        '<p>Configuration does not confirm connectivity. Refresh totals after new activity. No messages are sent.</p>',
+    )
+  );
+}
+
 function render() {
   actions = [];
   const d = state.deals.find((d) => d.id === current);
@@ -920,10 +1017,11 @@ function render() {
             .map((x) => row(link(x), pill(x.proposals.at(-1)?.status || 'Brief ready')))
             .join(''),
         ),
+      Orion: orion,
       Settings: () =>
         section(
           'Studio settings',
-          '<p>NeuroNest · Owner access · KES · Africa/Nairobi</p><p>Manual delivery and payments. External services disabled. Local session expires in eight hours.</p>',
+          '<p>NeuroNest · Owner access · KES · Africa/Nairobi</p><p>See Orion for connection settings. Local session expires in eight hours.</p>',
         ) +
         section(
           'Website estimates',

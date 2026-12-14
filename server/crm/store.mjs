@@ -28,7 +28,7 @@ export function open(file) {
       events: db.prepare('SELECT deal,action,at,stage FROM events ORDER BY seq DESC').all(),
     };
   }
-  function mutate(a) {
+  function mutate(a, trustedSource = null) {
     check(a && typeof a.type === 'string' && typeof a.key === 'string' && /^[a-f0-9-]{36}$/.test(a.key));
     const digest = hash(JSON.stringify(a));
     db.exec('BEGIN IMMEDIATE');
@@ -40,7 +40,7 @@ export function open(file) {
         return prev.deal;
       }
       let d,
-        source = null;
+        source = trustedSource;
       if (['lead', 'import'].includes(a.type)) {
         const input = mapLead(a);
         if (a.type === 'import' && a.context) input.context = str(a.context);
@@ -78,6 +78,18 @@ export function open(file) {
           'Newer changes exist. Keep your draft and refresh before retrying.',
           409,
         );
+        if (a.type === 'payment') {
+          const ref = str(a.reference, true).toUpperCase();
+          if (/^[A-Z0-9]{8,20}$/.test(ref)) {
+            check(
+              !rows('deals').some((existing) =>
+                existing.invoices.some((i) => i.payments.some((p) => p.reference.toUpperCase() === ref)),
+              ),
+              'Check existing receipt.',
+              409,
+            );
+          }
+        }
         if (a.type === 'contact') {
           const c = JSON.parse(db.prepare('SELECT body FROM accounts WHERE id=?').get(d.account).body);
           c.contacts.push(account({ ...a, client: c.name }).contacts[0]);

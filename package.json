@@ -17,6 +17,7 @@
     "crm:backup": "node server/crm/main.mjs backup",
     "crm:restore": "node server/crm/main.mjs restore",
     "crm:test": "node --test tests/crm*.test.mjs",
-    "crm:demo": "node server/crm/demo.mjs"
+    "crm:demo": "node server/crm/demo.mjs",
+    "crm:orion": "node server/crm/orion.mjs"
   }
 }

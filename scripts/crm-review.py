@@ -6,7 +6,7 @@ import tempfile,os,subprocess,shutil,sys
 out=Path(sys.argv[1] if len(sys.argv)>1 else '/tmp/nn-review')
 out.mkdir(exist_ok=True,parents=True)
 with tempfile.TemporaryDirectory(suffix='-sample') as root,sync_playwright() as pw:
- env=dict(os.environ,NN_CRM_HOME=root,CRM_PORT='0',PORT='0')
+ env=dict(os.environ,NN_DISPOSABLE='1',NN_CRM_HOME=root,CRM_PORT='0',PORT='0')
  def run(command,*args):
   return subprocess.check_output(['node','server/crm/main.mjs',command,*args],env=env,text=True).strip()
  password=run('setup').split()[-1]
@@ -55,6 +55,13 @@ with tempfile.TemporaryDirectory(suffix='-sample') as root,sync_playwright() as 
   click('Record acceptance');fill(due=(date.today()+timedelta(days=45)).isoformat(),evidence='Sample acceptance');submit()
   click('New invoice');fill(number='NN-SAMPLE-01',due=(date.today()+timedelta(days=45)).isoformat());submit()
   click('Record payment');fill(reference='Sample deposit',amount='25000');submit()
+  click('Build starter');fill(title='Sample repairs',topic='Book a repair');p.locator('dialog .primary').click()
+  with p.expect_download() as saved:click('Download draft page')
+  draft=Path(saved.value.path()).read_text()
+  assert 'Sample repairs' in draft and 'PRIVATE SENTINEL' not in draft
+  click('Close');click('Orion');fit()
+  click('Ask the studio');fill(question='Outstanding invoices');p.locator('dialog .primary').click()
+  p.locator('dialog pre').filter(has_text='outstanding').wait_for();click('Close')
   click('Finance');p.get_by_text('KES 40,000 due').wait_for();fit()
   click('Sign out');p.get_by_text('Owner sign-in').wait_for()
   assert p.request.get(url+'/api/state').status==401

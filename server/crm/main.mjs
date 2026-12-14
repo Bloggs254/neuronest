@@ -6,7 +6,10 @@ import { randomUUID } from 'node:crypto';
 import { open, hash } from './store.mjs';
 import { check, today, mapLead } from './domain.mjs';
 import { restoreToScratch, inspectSqlite } from '../../local/backup-core.mjs';
+import { integrations, queryCheckout } from './channels.mjs';
+import { configured, answer, buildProject, summary } from './operations.mjs';
 process.umask(0o077);
+const env = process.env.NN_DISPOSABLE === '1' ? {} : process.env;
 const cmd = process.argv[2] || 'serve';
 const dir = resolve(process.env.NN_CRM_HOME || join(homedir(), '.neuronest-crm'));
 check(
@@ -131,6 +134,7 @@ if (cmd === 'backup') {
     try {
       const host = '127.0.0.1:' + server.address().port;
       check(req.headers.host === host, 'Use the local CRM address.', 403);
+      if (await integrations(req, res, store, env, send)) return;
       const url = req.url;
       if (req.method === 'GET' && Object.hasOwn(files, url)) {
         const f = files[url];
@@ -144,7 +148,8 @@ if (cmd === 'backup') {
           ?.slice(cookieName.length + 1) || '';
       if (req.method === 'GET' && url === '/api/state') {
         check(store.valid(token), 'Sign in first.', 401);
-        return send(200, store.state());
+        const snapshot = store.state();
+        return send(200, { ...snapshot, connections: configured(env), summary: summary(snapshot) });
       }
       check(
         req.method === 'POST' &&
@@ -184,6 +189,9 @@ if (cmd === 'backup') {
         res.setHeader('Set-Cookie', cookieName + '=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0');
         return send(200, {});
       }
+      if (url === '/api/ask') return send(200, await answer(store.state(), data, env));
+      if (url === '/api/build-project') return send(200, await buildProject(store.state(), data, env));
+      if (url === '/api/check-mpesa') return send(200, await queryCheckout(env, data.checkout));
       if (url === '/api/preview') return send(200, mapLead(data));
       check(url === '/api/change', 'Unknown route', 404);
       return send(200, { id: store.mutate(data) });
