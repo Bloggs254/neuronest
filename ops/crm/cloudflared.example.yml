@@ -1,0 +1,14 @@
+tunnel: REPLACE_TUNNEL_UUID
+credentials-file: /etc/cloudflared/REPLACE_TUNNEL_UUID.json
+ingress:
+  - hostname: crm.neuronest.co.ke
+    path: '^/($|app\.js$|style\.css$|scope\.js$|insights\.js$|brand\.css$|mark\.svg$|fonts/(inter-latin|plus-jakarta-sans-latin)\.woff2$|api/(login|logout|state|preview|change|ask|check-mpesa|build-project)$)'
+    service: http://127.0.0.1:4191
+    originRequest:
+      httpHostHeader: "127.0.0.1:4191"
+      access:
+        required: true
+        teamName: REPLACE_TEAM_NAME
+        audTag:
+          - REPLACE_ACCESS_APPLICATION_AUD
+  - service: http_status:404

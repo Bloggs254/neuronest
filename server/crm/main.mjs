@@ -41,13 +41,22 @@ if (cmd === 'restore') {
   process.exit();
 }
 const store = open(file);
-const cookieName = 'nn' + (process.env.CRM_PORT || '4191');
+const hosted = env.NN_CRM_ORIGIN;
+if (hosted !== undefined) {
+  check(hosted === 'https://crm.neuronest.co.ke', 'Unsupported private CRM origin.');
+}
+const cookieName = hosted ? '__Host-neuronest' : 'nn' + (process.env.CRM_PORT || '4191');
+const cookieFlags = 'HttpOnly; SameSite=Strict; ' + (hosted ? 'Secure; Path=/' : 'Path=/api');
 if (cmd === 'backup') {
   const dest = join(dir, 'snapshot-' + Date.now() + '.sqlite');
   store.db.prepare('VACUUM INTO ?').run(dest);
+  // Hash the snapshot itself so concurrent activity cannot invalidate its manifest.
+  const snapshot = open(dest);
+  const records = hash(JSON.stringify(snapshot.state()));
+  snapshot.db.close();
   const manifest = {
     version: 1,
-    records: hash(JSON.stringify(store.state())),
+    records,
     databaseSHA256: hash(readFileSync(dest)),
     counts: await inspectSqlite(dest, tables),
   };
@@ -153,7 +162,7 @@ if (cmd === 'backup') {
       }
       check(
         req.method === 'POST' &&
-          req.headers.origin === 'http://' + host &&
+          req.headers.origin === (hosted || 'http://' + host) &&
           req.headers['content-type'] === 'application/json',
         'Invalid request.',
         403,
@@ -177,16 +186,13 @@ if (cmd === 'backup') {
         const fresh = store.login(data.password);
         failures = [];
         store.logout(token);
-        res.setHeader(
-          'Set-Cookie',
-          cookieName + '=' + fresh + '; HttpOnly; SameSite=Strict; Path=/api; Max-Age=28800',
-        );
+        res.setHeader('Set-Cookie', cookieName + '=' + fresh + '; ' + cookieFlags + '; Max-Age=28800');
         return send(200, {});
       }
       check(store.valid(token), 'Session expired. Sign in again.', 401);
       if (url === '/api/logout') {
         store.logout(token);
-        res.setHeader('Set-Cookie', cookieName + '=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0');
+        res.setHeader('Set-Cookie', cookieName + '=; ' + cookieFlags + '; Max-Age=0');
         return send(200, {});
       }
       if (url === '/api/ask') return send(200, await answer(store.state(), data, env));
