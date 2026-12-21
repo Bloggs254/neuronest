@@ -33,5 +33,7 @@ test('the work section lists each project exactly once', () => {
   const section = html.match(/<section[^>]*id="work"[\s\S]*?<\/section>/)?.[0] || '';
   const cards = [...section.matchAll(/<article class="work-card[^"]*"[\s\S]*?<\/article>/g)].map(m => m[0]);
   const titles = cards.map(c => /<h3[^>]*>(.*?)<\/h3>/.exec(c)?.[1].replace(/<[^>]+>/g, '').trim());
-  assert.deepEqual(titles, ['Mbote Supply System', 'OpenDuka', 'A clearer shopfront']);
+  assert.ok(cards[2].includes('href="work/kodinest.html"'));
+  assert.ok(cards[2].includes('kodinest-mobile.png'));
+  assert.deepEqual(titles, ['Mbote Supply System', 'OpenDuka', 'KodiNest', 'A clearer shopfront']);
 });

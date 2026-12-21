@@ -21,7 +21,7 @@ const approvedOrganizationDescription="NeuroNest is a Kenyan technology brand th
 const supersededFounderWording=/I am the founder|four years in finance|internet service provider|not an engineer|not named on this page|Me\. I build it using AI systems I operate and direct\./i;
 
 test('all pages carry unique metadata derived from the configured site URL',()=>{
-  const htmlFiles=pages();assert.equal(htmlFiles.length,18);const titles=new Set(),descriptions=new Set();
+  const htmlFiles=pages();assert.equal(htmlFiles.length,19);const titles=new Set(),descriptions=new Set();
   for(const file of htmlFiles){
     const html=readFileSync(file,'utf8');const route=relative(root,file).replaceAll('\\','/');
     assert.match(html,/<html lang="en-KE">/);
@@ -53,7 +53,7 @@ test('unfinished guides are withheld from the deployed tree and preserved in the
 });
 
 test('robots and sitemap are generated from the configured URL and real indexable routes',()=>{
-  const robots=read('robots.txt').replaceAll('\r\n','\n');const sitemap=read('sitemap.xml');assert.equal(robots,`User-agent: *\nAllow: /\n\nSitemap: ${config.siteUrl}sitemap.xml\n`);assert.equal([...sitemap.matchAll(/<url>/g)].length,17);assert.doesNotMatch(sitemap,/404\.html/);for(const match of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g))assert.ok(match[1].startsWith(config.siteUrl));
+  const robots=read('robots.txt').replaceAll('\r\n','\n');const sitemap=read('sitemap.xml');assert.equal(robots,`User-agent: *\nAllow: /\n\nSitemap: ${config.siteUrl}sitemap.xml\n`);assert.equal([...sitemap.matchAll(/<url>/g)].length,18);assert.ok(sitemap.includes('<loc>'+config.siteUrl+'work/kodinest.html</loc>'));assert.doesNotMatch(sitemap,/404\.html/);for(const match of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g))assert.ok(match[1].startsWith(config.siteUrl));
 });
 
 test('JSON-LD is valid and contains only approved Organization and Service facts',()=>{
