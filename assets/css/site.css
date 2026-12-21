@@ -199,3 +199,5 @@ html{scroll-padding-top:96px}
 @media(min-width:640px){.work-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:761px){.wrap-wide{width:min(1200px,calc(100% - 80px))}}
 @media(min-width:1200px){.work-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+@media(min-width:960px){.work-grid.work-grid-four{grid-template-columns:repeat(2,minmax(0,1fr))}}
