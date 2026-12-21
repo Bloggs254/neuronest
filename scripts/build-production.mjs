@@ -7,12 +7,13 @@ const dist=path.join(root,'dist');
 const siteConfig=JSON.parse(await readFile(path.join(root,'config','site.json'),'utf8'));
 const base=siteConfig.siteUrl.endsWith('/')?siteConfig.siteUrl:`${siteConfig.siteUrl}/`;
 const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-const publicPages=['','privacy.html','terms.html','services/websites.html','services/ai-assistants.html','services/automation.html','services/business-systems.html','services/marketing.html','work/','work/openduka.html','work/inventory.html','work/stockroom.html','work/shopfront.html','work/frontdesk.html','work/flowboard.html','work/campaign-kit.html'];
+const publicPages=['','privacy.html','terms.html','services/websites.html','services/ai-assistants.html','services/automation.html','services/business-systems.html','services/marketing.html','work/','work/kodinest.html','work/openduka.html','work/inventory.html','work/stockroom.html','work/shopfront.html','work/frontdesk.html','work/flowboard.html','work/campaign-kit.html'];
 const meta={
   'index.html':['NeuroNest | Websites, AI assistants and business systems in Kenya','Professional websites, AI assistants and practical business systems for businesses in Kenya and across East Africa.'],
   'terms.html':['Website terms — NeuroNest','Plain-English NeuroNest website package and optional care-plan terms for review.'],
   'privacy.html':['Privacy and inquiry handling — NeuroNest','How NeuroNest handles website information and prepares for future inquiry services.'],
   'work/index.html':['Our work — NeuroNest','Verified NeuroNest product screens and clearly labelled concepts.'],
+  'work/kodinest.html':['KodiNest rental management for Kenyan landlords — NeuroNest','See how KodiNest helps Kenyan landlords track rent, water charges, repairs and M-Pesa payments by unit. Explore desktop and mobile screens with sample data.'],
   'work/openduka.html':['OpenDuka product evidence — NeuroNest','Genuine OpenDuka product screenshots using fictional sample data, with current development limits stated clearly.']
 };
 
