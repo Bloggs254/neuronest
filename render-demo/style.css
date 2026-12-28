@@ -1,0 +1,259 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f7f4ee;
+  color: #291d25;
+  font:
+    16px/1.5 "Segoe UI",
+    Arial,
+    sans-serif;
+}
+header,
+main {
+  width: min(1140px, 92%);
+  margin: auto;
+}
+header,
+.intro,
+.row,
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  justify-content: space-between;
+}
+header {
+  padding: 20px 0;
+  border-bottom: 1px solid #ded6ce;
+}
+.logo {
+  font-size: 23px;
+  letter-spacing: -1px;
+  text-decoration: none;
+  gap: 8px;
+}
+header span {
+  margin-right: auto;
+  color: #77546a;
+}
+.intro {
+  margin: 36px 0 10px;
+  flex-wrap: wrap;
+}
+h1 {
+  font:
+    normal clamp(32px, 5vw, 54px)/1.12 Georgia,
+    serif;
+  letter-spacing: -0.04em;
+  margin: 6px 0;
+}
+a {
+  color: #542540;
+  font-weight: 650;
+  text-underline-offset: 4px;
+}
+.notice {
+  margin: 10px 0 24px;
+  color: #64535e;
+}
+small {
+  font-size: 0.78rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.stats,
+.panels {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  margin: 16px 0;
+}
+.panels {
+  grid-template-columns: 1.2fr 1fr;
+  align-items: start;
+}
+section {
+  background: #fffefa;
+  border: 1px solid #e5ded5;
+  border-radius: 20px;
+  padding: clamp(18px, 2.4vw, 30px);
+  min-width: 0;
+}
+h2 {
+  margin: 8px 0 16px;
+  letter-spacing: -0.04em;
+  font-size: clamp(24px, 2.6vw, 34px);
+}
+h3 {
+  margin: 4px 0;
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+p {
+  color: #665962;
+  margin: 6px 0 12px;
+}
+.hero {
+  background: #452235;
+  color: #fff;
+}
+.hero small {
+  color: #ffc19b;
+}
+progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  accent-color: #ffb576;
+  margin-bottom: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #725565;
+  overflow: hidden;
+}
+progress::-webkit-progress-bar {
+  background: #725565;
+}
+progress::-webkit-progress-value {
+  background: #ffb576;
+}
+button,
+input {
+  font: inherit;
+  padding: 11px 14px;
+  border: 1px solid #d8cdc5;
+  border-radius: 10px;
+  color: inherit;
+  background: white;
+  min-width: 0;
+}
+button,
+summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+button:hover,
+summary:hover {
+  background: #faece4;
+}
+#units {
+  display: grid;
+  gap: 7px;
+  margin-top: 20px;
+}
+#units button {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 2fr;
+  align-items: center;
+  text-align: left;
+}
+#units button[aria-pressed="true"] {
+  border-color: #692c47;
+  box-shadow: inset 0 0 0 1px #692c47;
+  background: #fcf2ea;
+}
+#units span {
+  color: #20644f;
+  font-weight: 600;
+}
+#units .owing {
+  color: #9a4808;
+}
+#units strong {
+  text-align: right;
+}
+#lines .row {
+  padding: 9px 0;
+}
+#lines .row:last-child {
+  font-weight: 700;
+  border-top: 1px solid #e5ded5;
+  margin-bottom: 18px;
+}
+details {
+  border-top: 1px solid #e5ded5;
+}
+summary {
+  padding: 14px 0;
+  color: #542540;
+}
+form,
+label {
+  display: grid;
+  gap: 6px;
+}
+form {
+  gap: 12px;
+  padding-bottom: 16px;
+}
+form button,
+form button:hover {
+  background: #452235;
+  color: white;
+}
+#status {
+  color: #20644f;
+  font-weight: 600;
+}
+footer {
+  margin: 24px 0 36px;
+  color: #665962;
+}
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible {
+  outline: 3px solid #d97147;
+  outline-offset: 3px;
+}
+@media (max-width: 900px) {
+  .stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .hero {
+    grid-column: 1/-1;
+  }
+  .panels {
+    grid-template-columns: 1fr;
+  }
+  header span {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  .stats,
+  .panels {
+    gap: 10px;
+  }
+  .stats section {
+    padding: 14px;
+  }
+  .stats small {
+    letter-spacing: 0;
+    font-size: 0.74rem;
+  }
+  .stats h2 {
+    font-size: clamp(18px, 5.1vw, 26px);
+  }
+  .hero h2 {
+    font-size: 30px;
+  }
+  .row {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  #units button {
+    padding: 10px;
+  }
+  .intro {
+    margin-top: 22px;
+  }
+  header {
+    padding: 14px 0;
+  }
+  header button {
+    font-size: 14px;
+  }
+}

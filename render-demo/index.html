@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en-KE">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <title>KodiNest · Interactive rental demo</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="./" class="logo"
+        ><img src="icon.svg" alt="" width="36" height="36" />KodiNest</a
+      ><span>Interactive demo</span><button id="reset">Reset demo</button>
+    </header>
+    <main>
+      <div class="intro">
+        <div>
+          <small>Property overview · December 2026</small>
+          <h1>Sunrise Apartments</h1>
+        </div>
+        <a href="https://neuronest.co.ke/#contact">Request a walkthrough</a>
+      </div>
+      <p class="notice">
+        Fictional records only. No money moves or messages are sent. Reload to
+        start over.
+      </p>
+      <div class="stats">
+        <section class="hero">
+          <small>Rent covered</small>
+          <h2 id="collected"></h2>
+          <progress max="6000000" aria-label="Rent covered"></progress>
+          <div class="row">
+            <span>of KES 60,000 billed</span><strong id="percent"></strong>
+          </div>
+        </section>
+        <section>
+          <small>Outstanding rent</small>
+          <h2 id="balance"></h2>
+          <p id="due"></p>
+        </section>
+        <section>
+          <small>Net cash flow</small>
+          <h2 id="net"></h2>
+          <p>After KES 2,400 in paid expenses</p>
+        </section>
+      </div>
+      <div class="panels">
+        <section>
+          <div class="row">
+            <h3>Unit balances</h3>
+            <span>6 of 6 occupied</span>
+          </div>
+          <p>Select a unit to review its statement.</p>
+          <div id="units"></div>
+        </section>
+        <section>
+          <small>December statement</small>
+          <h3 id="unit"></h3>
+          <div id="lines"></div>
+          <details id="receipt">
+            <summary>Record a sample rent payment</summary>
+            <form id="payment">
+              <label
+                >Amount received (KES)<input
+                  name="amount"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required /></label
+              ><button>Apply payment</button>
+            </form>
+          </details>
+          <details>
+            <summary>Calculate a water bill</summary>
+            <form id="water">
+              <label
+                >Previous reading<input
+                  name="previous"
+                  type="number"
+                  min="0"
+                  max="999999"
+                  required /></label
+              ><label
+                >Current reading<input
+                  name="reading"
+                  type="number"
+                  min="0"
+                  max="999999"
+                  required /></label
+              ><label
+                >Rate per unit (KES)<input
+                  name="rate"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  max="99999"
+                  required /></label
+              ><output id="estimate"></output
+              ><button>Update sample bill</button>
+            </form>
+          </details>
+          <p id="status" role="status"></p>
+        </section>
+      </div>
+      <footer>
+        Demo by <a href="https://neuronest.co.ke/">NeuroNest</a> · All amounts
+        in Kenyan shillings
+      </footer>
+    </main>
+  </body>
+</html>
