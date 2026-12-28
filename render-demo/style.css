@@ -257,3 +257,144 @@ summary:focus-visible {
     font-size: 14px;
   }
 }
+[hidden] {
+  display: none !important;
+}
+#welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  max-width: 1060px;
+  width: 92%;
+  margin: clamp(20px, 5vh, 64px) auto;
+  background: #fffefa;
+  border: 1px solid #e5ded5;
+  border-radius: 24px;
+  overflow: hidden;
+}
+#welcome aside {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  background: #452235;
+  color: #fff6ed;
+}
+.pitch {
+  padding: clamp(24px, 4vw, 60px) 18px 0 clamp(24px, 4vw, 48px);
+}
+.pitch h2 {
+  font:
+    normal clamp(30px, 3.6vw, 48px)/1.12 Georgia,
+    serif;
+  letter-spacing: -0.04em;
+  margin-top: 22px;
+}
+.pitch small {
+  color: #ffbe96;
+}
+aside svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.steps {
+  padding: clamp(24px, 4vw, 54px);
+  min-width: 0;
+}
+.steps h1 {
+  font-size: clamp(32px, 3vw, 44px);
+  margin: 12px 0 16px;
+}
+.steps small {
+  color: #873c33;
+}
+#hint {
+  margin-bottom: 24px;
+}
+#track {
+  height: 6px;
+  margin-top: 12px;
+}
+.stage {
+  display: grid;
+  gap: 14px;
+}
+select {
+  font: inherit;
+  border: 1px solid #d8cdc5;
+  border-radius: 10px;
+  color: inherit;
+  background: white;
+  min-width: 0;
+  padding: 11px;
+}
+.controls,
+.pair {
+  display: flex;
+  gap: 12px;
+}
+.pair label {
+  flex: 1;
+  min-width: 0;
+}
+.controls {
+  margin-top: 12px;
+}
+#next {
+  flex: 1;
+}
+#back,
+#sample {
+  background: transparent;
+  color: #542540;
+}
+#sample {
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  padding: 6px 0;
+}
+#residents {
+  max-height: 45vh;
+  overflow: auto;
+  padding: 4px;
+}
+#review .row {
+  padding-bottom: 8px;
+  border-bottom: 1px solid #ded6ce;
+}
+#units button {
+  gap: 6px;
+}
+#review,
+.intro,
+#unit,
+#units button {
+  overflow-wrap: anywhere;
+}
+#units button strong {
+  min-width: 0;
+}
+h1:focus {
+  outline: none;
+}
+@media (max-width: 780px) {
+  #welcome {
+    grid-template-columns: 100%;
+  }
+  #welcome aside {
+    display: none;
+  }
+  .steps {
+    padding: 22px 18px;
+  }
+  .steps h1 {
+    font-size: 32px;
+  }
+  #welcome {
+    margin: 18px auto;
+  }
+  #units button {
+    grid-template-columns: 1fr 1fr 1.65fr;
+  }
+}

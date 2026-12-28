@@ -4,7 +4,7 @@ services:
     name: kodinest-demo
     runtime: static
     autoDeployTrigger: off
-    buildCommand: test -f render-demo/index.html && test -f render-demo/app.js && test -f render-demo/style.css && test -f render-demo/icon.svg
+    buildCommand: grep -q 'id="signup"' render-demo/index.html && test -f render-demo/app.js && test -f render-demo/style.css && test -f render-demo/icon.svg
     staticPublishPath: ./render-demo
     headers:
       - path: /*
