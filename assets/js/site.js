@@ -34,3 +34,16 @@
     if (!compact.matches && focusWasOnToggle) nav.querySelector('a')?.focus();
   });
 })();
+
+// Start animations only after entry. No setup classes hide content.
+(() => {
+  if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const once = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (!isIntersecting) continue;
+      once.unobserve(target);
+      target.classList.add('just-entered');
+    }
+  });
+  document.querySelectorAll('main > section:not(.hero), .case-section, .contact-mark').forEach(el => once.observe(el));
+})();
