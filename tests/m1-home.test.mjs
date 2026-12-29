@@ -85,6 +85,7 @@ test('Mbote hero, contact N and optional motion use the approved assets', () => 
   }
   const hero=html.match(/<figure class="hero-demo">([\s\S]*?)<\/figure>/)?.[1]||'';
   assert.ok(hero.includes('assets/projects/mbote-desktop-overview.png'));
+  assert.ok(hero.includes('<source media="(max-width: 600px)" srcset="assets/projects/mbote-mobile-overview.png">'));
   assert.ok(hero.includes('<figcaption>Demonstration system</figcaption>'));
   assert.ok(html.includes('We build websites, AI assistants and business systems that help you win enquiries and keep your records in order.'));
   const mark=html.match(/<svg class="contact-mark"[\s\S]*?<\/svg>/)?.[0]||'';
@@ -137,4 +138,10 @@ test('demo CTA requires explicit enablement and a configured number', async () =
   assert.equal(demoHref(config), null, 'must stay off by default');
   assert.equal(demoHref({ ...config, DEMO_CTA_ENABLED: true, verifiedPhone: '[TODO: verified phone]' }), null);
   assert.equal(demoHref({ ...config, DEMO_CTA_ENABLED: true, verifiedPhone: '+254712345678' }), 'https://wa.me/254712345678');
+});
+
+test('email can still be opened with or without copy support', () => {
+  assert.ok(html.includes('<a id="contact-email" href="mailto:hello@neuronest.co.ke">hello@neuronest.co.ke</a>'));
+  assert.ok(html.includes('href="mailto:hello@neuronest.co.ke">Send an email</a>'));
+  assert.ok(html.includes('id="copy-email" aria-live="polite" hidden>Copy email</button>'));
 });

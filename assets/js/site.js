@@ -1,4 +1,4 @@
-/* M1: navigation only. No delivery, storage, tracking or external calls. */
+/* Navigation, motion and local email copying. No delivery, storage, tracking or external calls. */
 (() => {
   const menu = document.querySelector('.menu-toggle');
   const nav = document.querySelector('#nav');
@@ -46,4 +46,27 @@
     }
   });
   document.querySelectorAll('main > section:not(.hero), .case-section, .contact-mark').forEach(el => once.observe(el));
+})();
+
+(() => {
+  const link = document.getElementById('contact-email');
+  const button = document.getElementById('copy-email');
+  if (!button || !link) return;
+  const help = document.querySelector('.email-help');
+  let reset;
+  button.hidden = false;
+  button.addEventListener('click', async () => {
+    clearTimeout(reset);
+    help.hidden = true;
+    button.textContent = 'Copy email';
+    try {
+      await navigator.clipboard.writeText(link.textContent.trim());
+      button.textContent = 'Copied';
+      reset = setTimeout(() => { button.textContent = 'Copy email'; }, 2200);
+    } catch {
+      help.textContent = 'Automatic copying is blocked. Select the email address above and choose Copy.';
+      help.hidden = false;
+      window.getSelection()?.selectAllChildren(link);
+    }
+  });
 })();

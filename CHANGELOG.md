@@ -1,5 +1,13 @@
 # NeuroNest changes
 
+## Email and phone preview · 29 December 2026
+
+- Kept the email address and both email links. Added Copy email with a temporary Copied confirmation and manual instructions if the browser blocks copying.
+- Cropped Mbote’s existing phone screenshot around the four business figures up to 600px wide. Kept the demonstration label and the original desktop image.
+- Verified package content against b76fc53 and checked 14 screen widths. All 160 automated tests passed. Copy success and denial were tested with a simulated clipboard.
+
+To undo this local change, revert the email and phone preview commit. The previous version is also saved in neuronest-before-email-b76fc53.zip.
+
 ## Local preview · 29 December 2026
 
 - Grouped the desktop menu beside Contact. Links have 28px gaps and the gap before Contact is 40px. The mobile menu still starts at 960px.

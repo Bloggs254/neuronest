@@ -225,3 +225,21 @@ html{scroll-padding-top:96px}
   :is(.package,.work-card,.division,.contact-card,.about-purpose article):hover { translate:0 -3px }
   :is(.button,.nav-contact,.menu-toggle,.contact-card-action):hover { translate:0 -2px }
 }
+
+/* The phone dashboard stacks the same figures in two rows. */
+@media (max-width:600px) {
+  .hero-grid { row-gap:10px }
+  .hero-demo picture { display:block; aspect-ratio:1.27 }
+  .hero-demo img { height:100%; object-fit:cover; object-position:center 25% }
+}
+.contact-cards { container-type:inline-size }
+#contact-email { color:var(--indigo); font-weight:500; overflow-wrap:anywhere }
+.email-actions { display:flex; gap:8px }
+#copy-email { min-width:114px; cursor:pointer; border-color:var(--line); background:var(--offwhite); color:var(--indigo) }
+#copy-email:hover { border-color:var(--indigo) }
+.email-help { grid-column:1/-1; margin:0; font-size:.9rem }
+@container (max-width:580px) {
+  .email-card { grid-template-columns:auto minmax(0,1fr) }
+  .email-actions { grid-column:1/-1; flex-wrap:wrap }
+  .email-actions .contact-card-action { flex:1 1 110px; width:auto; padding-inline:9px }
+}
