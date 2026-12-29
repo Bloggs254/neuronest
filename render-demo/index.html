@@ -11,8 +11,8 @@
     <meta name="robots" content="noindex" />
     <title>KodiNest · Interactive rental demo</title>
     <link rel="icon" href="icon.svg" />
-    <link rel="stylesheet" href="style.css?v=2" />
-    <script defer src="app.js?v=2"></script>
+    <link rel="stylesheet" href="style.css?v=3" />
+    <script defer src="app.js?v=3"></script>
   </head>
   <body>
     <header>
@@ -200,100 +200,295 @@
       >Enable JavaScript to try the landlord registration demo.</noscript
     >
     <main hidden>
-      <div class="intro">
-        <div>
-          <small>Property overview</small>
-          <h1 id="building" tabindex="-1"></h1>
-          <p id="terms"></p>
+      <nav aria-label="Portfolio">
+        <button data-page="home" aria-current="page">Home</button>
+        <button data-page="units">Units &amp; rent</button>
+        <button data-page="utilities">Utilities</button>
+        <button data-page="expenses">Expenses &amp; reports</button>
+      </nav>
+      <div class="desk">
+        <div class="intro">
+          <div>
+            <small id="pageName">Property overview</small>
+            <h1 id="building" tabindex="-1"></h1>
+            <p id="terms"></p>
+          </div>
+          <a href="https://neuronest.co.ke/#contact">Request a walkthrough</a>
         </div>
-        <a href="https://neuronest.co.ke/#contact">Request a walkthrough</a>
-      </div>
-      <p class="notice">
-        Fictional records only. No money moves or messages are sent. Reload to
-        start over.
-      </p>
-      <div class="stats">
-        <section class="hero">
-          <small>Rent covered</small>
-          <h2 id="collected"></h2>
-          <progress max="6000000" aria-label="Rent covered"></progress>
-          <div class="row">
-            <span id="billed"></span><strong id="percent"></strong>
+        <p class="notice">
+          Fictional records only. No money moves or messages are sent. Reload to
+          start over.
+        </p>
+        <div id="home">
+          <div class="stats">
+            <section class="hero">
+              <small>Rent covered</small>
+              <h2 id="collected"></h2>
+              <progress max="6000000" aria-label="Rent covered"></progress>
+              <div class="row">
+                <span id="billed"></span><strong id="percent"></strong>
+              </div>
+            </section>
+            <section>
+              <small>Outstanding rent</small>
+              <h2 id="balance"></h2>
+              <p id="due"></p>
+            </section>
+            <section>
+              <small>Utilities billed</small>
+              <h2 id="net"></h2>
+              <p>Water and garbage</p>
+            </section>
           </div>
-        </section>
-        <section>
-          <small>Outstanding rent</small>
-          <h2 id="balance"></h2>
-          <p id="due"></p>
-        </section>
-        <section>
-          <small>Utilities billed</small>
-          <h2 id="net"></h2>
-          <p>Water and garbage</p>
-        </section>
-      </div>
-      <div class="panels">
-        <section>
-          <div class="row">
-            <h3>Unit balances</h3>
-            <span id="occupancy"></span>
+          <div class="panels">
+            <section>
+              <small>Cash flow · This month</small>
+              <h2 id="cash"></h2>
+              <div id="bars"></div>
+              <button data-page="expenses">Review expenses</button>
+            </section>
+            <section>
+              <small>Property operations</small>
+              <div id="operations"></div>
+              <button data-page="utilities">Manage utilities</button>
+            </section>
           </div>
-          <p>Select a unit to review its statement.</p>
-          <div id="units"></div>
-        </section>
-        <section>
-          <small>Monthly statement</small>
-          <h3 id="unit"></h3>
-          <div id="lines"></div>
-          <details id="receipt">
-            <summary>Record a sample rent payment</summary>
-            <form id="payment">
+        </div>
+        <div id="rentPane" class="panels">
+          <section>
+            <div class="row">
+              <h3>Unit balances</h3>
+              <span id="occupancy"></span>
+            </div>
+            <p>Select a unit to review its statement.</p>
+            <div id="units"></div>
+          </section>
+          <section>
+            <small>Monthly statement</small>
+            <h3 id="unit"></h3>
+            <div id="lines"></div>
+            <details id="receipt">
+              <summary>Record a sample rent payment</summary>
+              <form id="payment">
+                <label
+                  >Amount received (KES)<input
+                    name="amount"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required /></label
+                ><button>Apply payment</button>
+              </form>
+            </details>
+            <details id="meter">
+              <summary>Calculate a water bill</summary>
+              <form id="water">
+                <label
+                  >Previous reading<input
+                    name="previous"
+                    type="number"
+                    min="0"
+                    max="999999"
+                    required /></label
+                ><label
+                  >Current reading<input
+                    name="reading"
+                    type="number"
+                    min="0"
+                    max="999999"
+                    required /></label
+                ><label
+                  >Rate per unit (KES)<input
+                    name="rate"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max="99999"
+                    required /></label
+                ><output id="estimate"></output
+                ><button>Update sample bill</button>
+              </form>
+            </details>
+            <p id="status" role="status"></p>
+          </section>
+        </div>
+        <div id="utilities" hidden>
+          <div class="panels">
+            <section>
+              <small>Tenant charges</small>
+              <h3>Water &amp; garbage</h3>
+              <p>
+                Select an occupied unit to enter its readings. Updates appear on
+                the unit statement.
+              </p>
+              <div id="waterList"></div>
+              <div id="waterTotals"></div>
+              <form id="garbageForm">
+                <label
+                  >Garbage per occupied unit (KES)<input
+                    name="fee"
+                    type="number"
+                    min="0"
+                    max="99999"
+                    step="0.01"
+                    required /></label
+                ><button>Update garbage fee</button>
+              </form>
+            </section>
+            <section>
+              <small>Building account</small>
+              <h3>Kenya Power</h3>
+              <p>
+                Prepaid tokens cover individual units. Supplier contributions
+                reduce the landlord’s share.
+              </p>
+              <form id="power">
+                <label
+                  >Submeter supplier<input
+                    name="supplier"
+                    maxlength="40"
+                    required
+                /></label>
+                <label
+                  >Monthly electricity bill (KES)<input
+                    name="bill"
+                    type="number"
+                    min="0"
+                    max="99999999"
+                    step="0.01"
+                    required
+                /></label>
+                <label
+                  >First supplier payment (KES)<input
+                    name="first"
+                    type="number"
+                    min="0"
+                    max="99999999"
+                    step="0.01"
+                    required
+                /></label>
+                <label
+                  >Second supplier payment (KES)<input
+                    name="second"
+                    type="number"
+                    min="0"
+                    max="99999999"
+                    step="0.01"
+                    required
+                /></label>
+                <output id="powerPreview"></output
+                ><button>Save electricity bill</button>
+              </form>
+              <p id="powerStatus"></p>
+            </section>
+          </div>
+          <section>
+            <h3>Supplier bills</h3>
+            <p>
+              Enter the water supplier’s invoice and choose who pays for
+              internet. Only the landlord’s share appears in expenses.
+            </p>
+            <form id="supplies">
               <label
-                >Amount received (KES)<input
-                  name="amount"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required /></label
-              ><button>Apply payment</button>
-            </form>
-          </details>
-          <details id="meter">
-            <summary>Calculate a water bill</summary>
-            <form id="water">
-              <label
-                >Previous reading<input
-                  name="previous"
+                >Water supplier bill (KES)<input
+                  name="waterCost"
                   type="number"
                   min="0"
-                  max="999999"
-                  required /></label
-              ><label
-                >Current reading<input
-                  name="reading"
+                  max="99999999"
+                  step="0.01"
+                  required
+              /></label>
+              <label
+                >Wi-Fi payer<select name="payer">
+                  <option>Landlord</option>
+                  <option>Tenant</option>
+                  <option>Supplier</option>
+                </select></label
+              >
+              <label
+                >Monthly Wi-Fi cost (KES)<input
+                  name="wifi"
                   type="number"
                   min="0"
-                  max="999999"
-                  required /></label
-              ><label
-                >Rate per unit (KES)<input
-                  name="rate"
-                  type="number"
+                  max="99999999"
                   step="0.01"
-                  min="0.01"
-                  max="99999"
-                  required /></label
-              ><output id="estimate"></output
-              ><button>Update sample bill</button>
+                  required
+              /></label>
+              <button>Save supplier costs</button>
             </form>
-          </details>
-          <p id="status" role="status"></p>
-        </section>
+            <div id="recovery"></div>
+          </section>
+          <p id="savedBill" role="status"></p>
+        </div>
+        <div id="expenses" hidden>
+          <div class="stats">
+            <section class="hero">
+              <small>Net cash flow</small>
+              <h2 id="netCash"></h2>
+              Rent received less paid costs
+            </section>
+            <section>
+              <small>Paid expenses</small>
+              <h2 id="spent"></h2>
+            </section>
+            <section>
+              <small>Pending bills</small>
+              <h2 id="pending"></h2>
+            </section>
+          </div>
+          <div class="panels">
+            <section>
+              <small>Monthly spending</small>
+              <h3>Expense register</h3>
+              <p>
+                Supplier amounts come from Utilities. Mark each bill paid only
+                when the landlord settles it.
+              </p>
+              <div id="register"></div>
+            </section>
+            <section>
+              <h3>Add an expense</h3>
+              <form id="expenseForm">
+                <label
+                  >Category<select name="category">
+                    <option>Repairs</option>
+                    <option>Cleaning</option>
+                    <option>Security</option>
+                    <option>Caretaker</option>
+                    <option>Garbage</option>
+                    <option>Other</option>
+                  </select></label
+                >
+                <label
+                  >Description<input name="description" maxlength="60" required
+                /></label>
+                <label
+                  >Expense amount (KES)<input
+                    type="number"
+                    name="cost"
+                    min="0.01"
+                    max="99999999"
+                    step="0.01"
+                    required
+                /></label>
+                <label
+                  >Payment status<select name="state">
+                    <option>Unpaid</option>
+                    <option>Paid</option>
+                  </select></label
+                >
+                <button>Add expense</button>
+              </form>
+              <p id="expenseNotice" role="status"></p>
+              <button data-page="utilities">Edit supplier bills</button>
+            </section>
+          </div>
+        </div>
+        <footer>
+          Demo by <a href="https://neuronest.co.ke/">NeuroNest</a> · All amounts
+          in Kenyan shillings
+        </footer>
       </div>
-      <footer>
-        Demo by <a href="https://neuronest.co.ke/">NeuroNest</a> · All amounts
-        in Kenyan shillings
-      </footer>
     </main>
   </body>
 </html>

@@ -132,6 +132,7 @@ function go(i) {
 }
 function dashboard(building, terms) {
   selected = units.find((u) => u.occupied && u.paid < rent) || units[0];
+  initFinance(building === "Sunrise Apartments" && step === 0);
   $("#welcome").hidden = true;
   $("main").hidden = false;
   $("#reset").hidden = false;
@@ -176,6 +177,7 @@ function render() {
   const occupied = units.filter((u) => u.occupied),
     billed = occupied.length * rent,
     total = occupied.reduce((n, u) => n + u.paid, 0);
+  finance(total, occupied);
   $("#collected").textContent = kes(total);
   $("#net").textContent = kes(
     occupied.reduce((n, u) => n + u.water + garbage, 0),
@@ -273,6 +275,7 @@ water.onsubmit = (e) => {
   )
     return;
   Object.assign(selected, {
+    posted: true,
     water: cents,
     previous: water.elements.previous.valueAsNumber,
     reading: water.elements.reading.valueAsNumber,
@@ -298,3 +301,184 @@ pay.onsubmit = (e) => {
 };
 $("#reset").onclick = () => location.reload();
 go(0);
+
+const costs = [],
+  power = $("#power"),
+  supplies = $("#supplies"),
+  fee = $("#garbageForm");
+const moneyInput = (form, key) =>
+  Math.round(form.elements[key].valueAsNumber * 100);
+function initFinance(sample) {
+  fee.elements.fee.value = garbage / 100;
+  power.elements.supplier.value = sample ? "Sample submeter provider" : "";
+  for (const k of ["bill", "first", "second"]) power.elements[k].value = 0;
+  supplies.elements.wifi.value = 0;
+  supplies.elements.waterCost.value = 0;
+  if (sample)
+    costs.push(
+      { label: "Cleaning", amount: 120000, paid: true },
+      { label: "Security", amount: 120000, paid: true },
+    );
+  powerPreview();
+}
+function page(id) {
+  for (const b of document.querySelectorAll("nav button"))
+    b.setAttribute("aria-current", b.dataset.page === id ? "page" : "false");
+  $("#pageName").textContent = $('nav [aria-current="page"]').textContent;
+  $("#home").hidden = id !== "home";
+  $("#rentPane").hidden = !["home", "units"].includes(id);
+  $("#utilities").hidden = id !== "utilities";
+  $("#expenses").hidden = id !== "expenses";
+  window.scrollTo(0, 0);
+}
+for (const button of document.querySelectorAll("[data-page]"))
+  button.onclick = () => page(button.dataset.page);
+function finance(total, occupied) {
+  const sum = (paid) =>
+    costs.reduce((s, c) => s + (c.paid === paid ? c.amount : 0), 0);
+  const spent = sum(true),
+    pending = sum(false),
+    billed = occupied.reduce((s, u) => s + u.water, 0);
+  $("#spent").textContent = kes(spent);
+  $("#pending").textContent = kes(pending);
+  $("#cash").textContent = $("#netCash").textContent = kes(total - spent);
+  $("#bars").replaceChildren(
+    ...[
+      ["Rent received", total],
+      ["Paid expenses", spent],
+    ].flatMap(([label, n]) => {
+      const bar = document.createElement("progress");
+      bar.max = Math.max(total, spent, 1);
+      bar.value = n;
+      bar.setAttribute("aria-label", label);
+      return [row(label, kes(n)), bar];
+    }),
+  );
+  $("#operations").replaceChildren(
+    row("Occupied", occupied.length + " / " + units.length),
+    row(
+      "Water readings",
+      occupied.filter((u) => u.posted).length + " / " + occupied.length,
+    ),
+    row("Unpaid bills", kes(pending)),
+  );
+  $("#register").replaceChildren(
+    ...costs
+      .filter((c) => c.amount)
+      .map((c) => {
+        const item = document.createElement("div"),
+          b = document.createElement("button");
+        b.textContent = c.paid ? "Undo payment" : "Mark paid";
+        b.onclick = () => {
+          c.paid = !c.paid;
+          render();
+          $("#expenseNotice").textContent =
+            c.label + (c.paid ? " paid." : " marked unpaid.");
+        };
+        item.append(
+          row(c.label, kes(c.amount)),
+          row(c.paid ? "Paid" : "Unpaid", ""),
+          b,
+        );
+        return item;
+      }),
+  );
+  if (!$("#register").children.length)
+    $("#register").textContent = "No expenses recorded yet.";
+  $("#waterList").replaceChildren(
+    ...occupied.map((u) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent =
+        u.code +
+        " · " +
+        (u.posted
+          ? u.reading - u.previous + " units · " + kes(u.water)
+          : "Enter reading");
+      b.onclick = () => {
+        selected = u;
+        render();
+        page("units");
+        $("#meter").open = true;
+        water.elements.previous.focus();
+      };
+      return b;
+    }),
+  );
+  if (!occupied.length)
+    $("#waterList").textContent = "No occupied units for meter readings.";
+  $("#waterTotals").replaceChildren(
+    row("Water billed", kes(billed)),
+    row("Garbage billed", kes(garbage * occupied.length)),
+  );
+  const waterCost = costs.find((c) => c.key === "water")?.amount ?? 0;
+  $("#recovery").replaceChildren(
+    row("Water billed to tenants", kes(billed)),
+    row("Supplier cost", kes(waterCost)),
+    row("Billed less cost", kes(billed - waterCost)),
+  );
+}
+function bill(key, label, amount) {
+  let c = costs.find((x) => x.key === key);
+  if (!c) {
+    c = { key, paid: false };
+    costs.push(c);
+  }
+  if (amount !== c.amount || label !== c.label) c.paid = false;
+  Object.assign(c, { amount, label });
+}
+function powerPreview() {
+  const due =
+    moneyInput(power, "bill") -
+    moneyInput(power, "first") -
+    moneyInput(power, "second");
+  const valid = Number.isSafeInteger(due) && due >= 0;
+  power.elements.bill.setCustomValidity(
+    valid ? "" : "Check the bill and contributions.",
+  );
+  $("#powerPreview").textContent = valid
+    ? "Landlord share · " + kes(due)
+    : "Contributions cannot exceed the bill.";
+  return due;
+}
+power.oninput = powerPreview;
+power.onsubmit = (e) => {
+  e.preventDefault();
+  const due = powerPreview();
+  if (!power.reportValidity()) return;
+  bill("power", "Electricity · " + power.elements.supplier.value, due);
+  render();
+  $("#powerStatus").textContent = "Saved · Landlord share " + kes(due) + ".";
+};
+fee.onsubmit = (e) => {
+  e.preventDefault();
+  garbage = moneyInput(fee, "fee");
+  render();
+  $("#savedBill").textContent = "Garbage charges updated.";
+};
+supplies.onsubmit = (e) => {
+  e.preventDefault();
+  bill("water", "Water supply", moneyInput(supplies, "waterCost"));
+  bill(
+    "wifi",
+    "Wi-Fi",
+    supplies.elements.payer.value === "Landlord"
+      ? moneyInput(supplies, "wifi")
+      : 0,
+  );
+  render();
+  $("#savedBill").textContent = "Supplier bills updated in Expenses.";
+};
+$("#expenseForm").onsubmit = (e) => {
+  e.preventDefault();
+  const form = e.currentTarget,
+    fields = form.elements;
+  costs.push({
+    label: fields.category.value + " · " + fields.description.value,
+    amount: moneyInput(form, "cost"),
+    paid: fields.state.value === "Paid",
+  });
+  form.reset();
+  render();
+  $("#expenseNotice").textContent = "Expense added.";
+};
