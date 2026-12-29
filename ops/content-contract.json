@@ -15,7 +15,7 @@
     "class=\"inquiry-form\"",
     "Enquiries are not open yet"
   ],
-  "work_cards": ["Mbote Supply System", "OpenDuka", "A clearer shopfront"],
+  "work_cards": ["KodiNest", "Mbote Supply System", "OpenDuka", "A clearer shopfront"],
   "assets": [
     { "path": "/assets/projects/mbote-desktop-overview.png", "min_bytes": 80000, "content_type": "image/png" },
     { "path": "/assets/projects/mbote-mobile-overview.png", "min_bytes": 30000, "content_type": "image/png" },

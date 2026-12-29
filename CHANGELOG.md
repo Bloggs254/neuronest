@@ -1,5 +1,13 @@
 # NeuroNest changes
 
+## Selected Projects layout preview
+
+Aligned four projects in two columns from 900px, with one column below. Kept all project text and links. Restore the layout from 1dea667 to undo.
+
+## KodiNest preview
+
+Added KodiNest to Selected Projects with fictional dashboard screenshots, a contact link and updated project list checks. Restore the pre-preview backup at 878122e to undo.
+
 ## Staging verification · 29 December 2026
 
 - Staging run 18 checked the new Mbote page on the live domain and rolled staging back. The staging checker now tests each sitemap path on the staging site, including the page used for the security header check.
