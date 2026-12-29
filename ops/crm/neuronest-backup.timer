@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily NeuroNest CRM backup
+
+[Timer]
+OnCalendar=*-*-* 00:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,17 @@
+[Unit]
+Description=NeuroNest daily snapshot
+After=network.target
+
+[Service]
+User=neuronest
+WorkingDirectory=/opt/neuronest
+StateDirectory=neuronest
+StateDirectoryMode=0700
+Environment=NN_CRM_HOME=/var/lib/neuronest NN_CRM_ORIGIN=https://crm.neuronest.co.ke CRM_PORT=4191
+ExecStart=/usr/bin/env node server/crm/main.mjs backup
+Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

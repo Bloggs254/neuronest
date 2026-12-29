@@ -1,0 +1,73 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeuroNest · Project brief</title>
+<style>
+/*brand*/
+*{box-sizing:border-box}body{margin:0;background:var(--offwhite);color:var(--indigo);font:15px/1.5 var(--font-body)}
+header{background:var(--indigo);color:white}nav,main{max-width:1140px;margin:auto;padding:0 5%}nav,section,footer{display:flex;align-items:center;gap:10px}nav{height:72px;font:700 20px var(--font-head)}nav svg{width:39px}nav span{margin-left:auto;color:var(--amber)}
+span,h3{font:700 11px var(--font-head);letter-spacing:1.45px;text-transform:uppercase}
+section{justify-content:space-between;margin:32px 0 24px;flex-wrap:wrap}
+h1,h2{font:700 32px/1.2 var(--font-head);letter-spacing:-1px;margin:0}h2{font-size:25px}
+.grid{display:grid;grid-template-columns:1fr 1.1fr;gap:24px;padding-bottom:50px}
+form,article{min-width:0;background:white;border:1px solid var(--line);border-radius:14px;padding:26px}
+form{align-self:start}label{display:block;font-weight:500;font-size:14px;margin-bottom:16px}input,select,textarea,button{font:inherit;color:inherit;padding:11px;border:1px solid #b9b9ca;border-radius:8px;background:white}
+input:not([type=checkbox]),select,textarea{width:100%;display:block;margin-top:6px;min-width:0}
+textarea{resize:vertical}input[type=checkbox]{accent-color:var(--indigo);vertical-align:middle;width:18px;height:18px;margin:0 6px 0 0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pair label{min-width:0}
+button{cursor:pointer;font-weight:500;padding:10px 14px}button:hover{background:#eeedf6}
+article{overflow-wrap:anywhere}aside{background:var(--indigo);color:white;margin:-27px -27px 24px;border-radius:14px 14px 0 0;padding:26px}
+aside span{color:var(--amber)}aside h2{margin:12px 0 5px}h3{margin:20px 0 6px;color:#595572}p{white-space:pre-line;margin:0}
+small{display:block;color:#595572;margin-top:16px}footer{flex-wrap:wrap;border-top:1px solid var(--line);padding-top:18px;margin-top:22px}
+#save{background:var(--amber);border-color:var(--amber)}#save:hover{background:#ffc55c}
+@media(max-width:760px){.grid{display:block}form{margin-bottom:20px}nav{font-size:17px}h1{font-size:28px}input,select,textarea{font-size:16px}}
+@media print{header,section,form,footer{display:none}.grid{display:block}main,article{padding:0;border:0}aside{background:white;color:black;margin:0;padding:0}aside span{color:black}body{background:white;font-size:12px}h3{break-after:avoid}}
+</style>
+<header><nav><!--mark-->NeuroNest<span>Studio tools</span></nav></header>
+<main><section><h1>Project brief</h1><div><button id="example">Load example</button> <button id="clear">Clear</button></div></section>
+<div class="grid"><form autocomplete="off">
+<label>Business or project<input name="client" placeholder="Business name" maxlength="100"></label>
+<label>Service<select name="service"><option value="web">Website</option><option value="assistant">AI assistant</option><option value="system">Business system</option><option value="unsure">Help me decide</option></select></label>
+<label>What needs to change?<textarea name="need" rows="3" placeholder="Describe the current problem without personal details."></textarea></label>
+<label>Success measure<input name="target" placeholder="How will we know it worked?"></label>
+<div id="web"><div class="pair"><label>Pages<input type="number" name="pages" min="1" placeholder="Count"></label><label>Catalogue items<input type="number" name="items" min="0" value="0"></label></div>
+<label><input type="checkbox" name="form">Booking or quote form</label>
+<label><input type="checkbox" name="custom">Checkout, integrations or custom features</label></div>
+<div class="pair"><label>Budget (KES)<input type="number" name="budget" min="0" placeholder="Optional"></label><label>Timing<input name="deadline" placeholder="Optional"></label></div>
+<small>Rule-based suggestions. Entries stay on this device. Save a file before closing to keep your brief.</small></form>
+<article><aside><span>NeuroNest / Draft for review</span><h2 id="title"></h2><p id="estimate"></p></aside><div id="body"></div><small id="note"></small><footer><button id="save">Save brief</button><button id="print">Print / PDF</button></footer></article></div></main>
+<script type="module">
+//logic
+const $=id=>document.getElementById(id);
+const form=document.querySelector('form');
+let output;
+function render(){
+ const data=Object.fromEntries(new FormData(form));
+ $('web').hidden=data.service!=='web';
+ const brief=scope(data);
+ for(const key of ['title','estimate','note']) $(key).textContent=brief[key];
+ $('body').replaceChildren();
+ for(const [heading,value] of brief.sections){
+   const h=document.createElement('h3'),p=document.createElement('p');
+   h.textContent=heading;p.textContent=value;$('body').append(h,p);
+ }
+ output=['NeuroNest — Draft for review',brief.title,brief.estimate,...brief.sections.map(pair=>pair.join('\n')),brief.note].join('\n\n');
+}
+form.oninput=render;
+form.onsubmit=e=>e.preventDefault();
+function reset(){
+ if([...new FormData(form)].some(([k,v])=>k==='service'?v!=='web':k==='items'?v!=='0':!!v)&&!confirm('Replace this draft?'))return false;
+ form.reset();render();return true;
+}
+$('clear').onclick=reset;
+$('example').onclick=()=>{
+ if(!reset())return;
+ for(const [name,value] of Object.entries({client:'Acacia Repairs · Sample',need:'Customers must call to find our services and request a quote.',target:'A customer can request a quote from a phone in under two minutes.',pages:6,budget:60000,deadline:'Next month'}))form.elements.namedItem(name).value=value;
+ form.elements.namedItem('form').checked=true;render();
+};
+$('save').onclick=()=>{
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([output],{type:'text/plain;charset=utf-8'}));
+ a.download='NeuroNest-brief.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$('print').onclick=()=>window.print();
+render();
+</script></html>
