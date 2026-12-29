@@ -1,5 +1,10 @@
 # NeuroNest changes
 
+## Staging verification · 29 December 2026
+
+- Staging run 18 checked the new Mbote page on the live domain and rolled staging back. The staging checker now tests each sitemap path on the staging site, including the page used for the security header check.
+- The website files, live sitemap and production checks are unchanged. Revert this checker commit to restore the previous behaviour.
+
 ## Email and phone preview · 29 December 2026
 
 - Kept the email address and both email links. Added Copy email with a temporary Copied confirmation and manual instructions if the browser blocks copying.
