@@ -99,6 +99,16 @@ def simulated_failure() -> bool:
     return True
 
 
+def sitemap_targets(base, urls):
+    """Exercise the candidate on staging while retaining canonical production URLs in the build."""
+    if base != "https://neuronest-staging.wambuguj001.workers.dev":
+        return urls
+    canonical = "https://neuronest.co.ke/"
+    if not all(url.startswith(canonical) for url in urls):
+        raise ValueError("Unexpected domain in staging sitemap")
+    return [base + "/" + url[len(canonical):] for url in urls]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default=os.environ.get("NEURONEST_BASE_URL", "https://neuronest.co.ke"))
@@ -151,7 +161,7 @@ def main():
     code, _, body, _ = fetch(base + "/sitemap.xml")
     urls = re.findall(r"<loc>([^<]+)</loc>", body.decode("utf-8", "replace")) if code == 200 else []
     record("sitemap reachable", code == 200, f"{len(urls)} URLs")
-    urls = urls[:MAX_SITEMAP_URLS]
+    urls = sitemap_targets(base, urls[:MAX_SITEMAP_URLS])
     bad = []
     for url in urls:
         st, _, _, _ = fetch(url)

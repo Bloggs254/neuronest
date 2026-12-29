@@ -18,7 +18,7 @@ const approvedAboutCopy = [
 ];
 
 test('M1 section order, anchors and five service URLs remain explicit in static HTML', () => {
-  const sequence = ['hero-title','intro-title','solutions','packages','work','how-we-work','why-neuronest','guides','about','faq','contact'];
+  const sequence = ['hero-title','intro-title','solutions','packages','work','how-we-work','why-neuronest','about','faq','contact'];
   let last = -1;
   for (const id of sequence) { const index = html.indexOf(`id="${id}"`); assert.ok(index > last, id); last = index; }
   assert.match(html, /class="skip" href="#main"/);
@@ -60,7 +60,9 @@ test('provisional commercial details and project status are unambiguous', () => 
   assert.doesNotMatch(about, /\[TODO: approved About copy\]/);
   assert.match(html, /In development/);
   assert.match(html, /Concept, not a client project/);
-  assert.match(html, /<a[^>]+href="guides\/">Guides<\/a>/);
+  assert.doesNotMatch(html, /id="guides"|>Guides<|id="mbote-detail"/);
+  assert.ok(html.includes('href="work/mbote.html"'));
+  assert.match(html, /<div class="hero-actions">[\s\S]*?href="https:\/\/wa\.me\/254747700610"[^>]*>Chat on WhatsApp<\/a>[^]*?<\/div>/);
   assert.doesNotMatch(html, /Bloggs|Joe|Follow on X/);
   assert.match(html, /<script type="application\/ld\+json">/);
 });
@@ -72,7 +74,7 @@ test('the approved AI FAQ appears exactly once as the second item', () => {
   assert.equal(items.filter(item => item[1] === "Do you use AI to build websites?").length, 1);
 });
 
-test('N geometry and supplied CSS-only motion sequence respect the brand and fallbacks', () => {
+test('Mbote hero, contact N and optional motion use the approved assets', () => {
   const light = read('assets/brand/neuronest-icon-light.svg');
   const dark = read('assets/brand/neuronest-icon-dark.svg');
   assert.equal(dark, light.replaceAll('#12102B','#FFFFFF'));
@@ -81,33 +83,19 @@ test('N geometry and supplied CSS-only motion sequence respect the brand and fal
     assert.match(svg, /stroke-width="16"/);
     assert.equal([...svg.matchAll(/r="20"/g)].length, 4);
   }
-  const hero=html.match(/<div class="hero-vis">([\s\S]*?)<\/div>/)?.[1]||'';
-  assert.match(hero, /M52 150 V50 L148 150 V50/);
-  assert.match(hero, /stroke-width="16"/);
-  assert.equal([...hero.matchAll(/r="20"/g)].length,4);
-  assert.equal([...hero.matchAll(/class="signal /g)].length,3);
-  assert.match(hero,/class="landing-pulse"/);
-  assert.match(html,/class="wrap header-row hdr-in"/);
-  assert.match(html,/class="amb"/);
-  const css = read('assets/css/site.css');
+  const hero=html.match(/<figure class="hero-demo">([\s\S]*?)<\/figure>/)?.[1]||'';
+  assert.ok(hero.includes('assets/projects/mbote-desktop-overview.png'));
+  assert.ok(hero.includes('<source media="(max-width: 600px)" srcset="assets/projects/mbote-mobile-overview.png">'));
+  assert.ok(hero.includes('<figcaption>Demonstration system</figcaption>'));
+  assert.ok(html.includes('We build websites, AI assistants and business systems that help you win enquiries and keep your records in order.'));
+  const mark=html.match(/<svg class="contact-mark"[\s\S]*?<\/svg>/)?.[0]||'';
+  assert.match(mark, /M52 150 V50 L148 150 V50/);
+  assert.equal([...mark.matchAll(/r="20"/g)].length,4);
+  const css=read('assets/css/site.css');
   assert.match(css, /prefers-reduced-motion:reduce/);
-  for(const name of ['draw','pop','drop','jolt','travel','hop','landing-pulse','signal-right','signal-diagonal','signal-left','hdr-shrink','leave','catch'])assert.match(css,new RegExp(`@keyframes ${name}\\{`));
-  assert.match(css, /@supports \(animation-timeline:view\(\)\)/);
-  assert.match(css, /\.pkt\{display:none\}/);
-  assert.match(css, /\.nd\{[^}]*animation:pop \.4s ease-out both\}/);
-  assert.match(css, /\.nd1\{animation-delay:\.1s\}\.nd2\{animation-delay:\.3s\}\.nd3\{animation-delay:\.5s\}/);
-  assert.match(css, /\.n-draw\{stroke-dasharray:1;animation:draw \.8s ease-out \.6s both\}/);
-  assert.match(css, /\.node\{[^}]*animation:drop 1\.4s linear 1\.5s both,hop 4s linear 3s infinite\}/);
-  assert.match(css, /\.hero-n\{[^}]*animation:jolt \.9s ease-out 2\.1s\}/);
-  assert.match(css, /\.pkt\{opacity:0;animation:travel 4s linear 3s infinite;animation-fill-mode:backwards\}/);
-  assert.match(css,/\.landing-pulse\{[^}]*animation:landing-pulse \.65s ease-out 2\.08s both\}/);
-  assert.match(css,/\.signal\{animation-duration:4s;animation-timing-function:linear;animation-delay:3s;animation-iteration-count:infinite;animation-fill-mode:backwards\}/);
-  assert.match(css,/\.signal\{[^}]*opacity:0[^}]*\}\.landing-pulse\{[^}]*opacity:0/);
-  assert.doesNotMatch(css, /\.hero-n:hover|\.logo:hover svg/);
-  assert.doesNotMatch(css, /\.hero-n\{[^}]*(?:cursor:pointer|transition:transform)/);
-  for(const rule of css.matchAll(/\.logo:hover \.amb\{([^}]*)\}/g))assert.doesNotMatch(rule[1],/transform|scale|rotate/);
-  assert.match(css, /@keyframes drop-compact\{/);
-  assert.match(css, /\.hero-vis \.node\{animation:drop-compact 1\.25s linear 1\.5s both,hop 4s linear 3s infinite\}/);
+  assert.match(css, /animation:contact-draw/);
+  assert.match(css, /animation:section-in/);
+  assert.match(read('assets/js/site.js'), /once\.unobserve\(target\)/);
   assert.doesNotMatch(css, /url\([^)]*(?:gsap|animation)/i);
 });
 test('mobile navigation is closed on first paint and expands without covering the hero',()=>{
@@ -150,4 +138,10 @@ test('demo CTA requires explicit enablement and a configured number', async () =
   assert.equal(demoHref(config), null, 'must stay off by default');
   assert.equal(demoHref({ ...config, DEMO_CTA_ENABLED: true, verifiedPhone: '[TODO: verified phone]' }), null);
   assert.equal(demoHref({ ...config, DEMO_CTA_ENABLED: true, verifiedPhone: '+254712345678' }), 'https://wa.me/254712345678');
+});
+
+test('email can still be opened with or without copy support', () => {
+  assert.ok(html.includes('<a id="contact-email" href="mailto:hello@neuronest.co.ke">hello@neuronest.co.ke</a>'));
+  assert.ok(html.includes('href="mailto:hello@neuronest.co.ke">Send an email</a>'));
+  assert.ok(html.includes('id="copy-email" aria-live="polite" hidden>Copy email</button>'));
 });

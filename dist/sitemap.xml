@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://neuronest.co.ke/</loc></url>
-  <url><loc>https://neuronest.co.ke/guides/</loc></url>
   <url><loc>https://neuronest.co.ke/privacy.html</loc></url>
   <url><loc>https://neuronest.co.ke/services/ai-assistants.html</loc></url>
   <url><loc>https://neuronest.co.ke/services/automation.html</loc></url>
@@ -14,6 +13,7 @@
   <url><loc>https://neuronest.co.ke/work/flowboard.html</loc></url>
   <url><loc>https://neuronest.co.ke/work/frontdesk.html</loc></url>
   <url><loc>https://neuronest.co.ke/work/inventory.html</loc></url>
+  <url><loc>https://neuronest.co.ke/work/mbote.html</loc></url>
   <url><loc>https://neuronest.co.ke/work/openduka.html</loc></url>
   <url><loc>https://neuronest.co.ke/work/shopfront.html</loc></url>
   <url><loc>https://neuronest.co.ke/work/stockroom.html</loc></url>

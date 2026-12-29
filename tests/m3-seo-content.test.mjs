@@ -21,12 +21,12 @@ const approvedOrganizationDescription="NeuroNest is a Kenyan technology brand th
 const supersededFounderWording=/I am the founder|four years in finance|internet service provider|not an engineer|not named on this page|Me\. I build it using AI systems I operate and direct\./i;
 
 test('all pages carry unique metadata derived from the configured site URL',()=>{
-  const htmlFiles=pages();assert.equal(htmlFiles.length,18);const titles=new Set(),descriptions=new Set();
+  const htmlFiles=pages();assert.equal(htmlFiles.length,19);const titles=new Set(),descriptions=new Set();
   for(const file of htmlFiles){
     const html=readFileSync(file,'utf8');const route=relative(root,file).replaceAll('\\','/');
     assert.match(html,/<html lang="en-KE">/);
     if(route==='404.html')assert.match(html,/<meta name="robots" content="noindex, nofollow">/);
-    else if(route.startsWith('guides/')&&route!=='guides/index.html')assert.match(html,/<meta name="robots" content="noindex, follow">/);
+    else if(route.startsWith('guides/'))assert.match(html,/<meta name="robots" content="noindex, follow">/);
     else assert.doesNotMatch(html,/<meta name="robots" content="noindex/);
     assert.equal([...html.matchAll(/<link rel="canonical"/g)].length,1,route);
     for(const name of ['og:title','og:description','og:url','og:image'])assert.match(html,new RegExp(`<meta property="${name}"`),route);
@@ -38,7 +38,7 @@ test('all pages carry unique metadata derived from the configured site URL',()=>
 });
 
 test('unfinished guides are withheld from the deployed tree and preserved in the repository',()=>{
-  assert.doesNotMatch(read('guides/index.html'),/noindex/);
+  assert.match(read('guides/index.html'),/noindex/);
   for(const slug of guideSlugs){
     // not deployed: dist is the only directory wrangler publishes
     assert.equal(existsSync(resolve(root,'guides',slug)),false,`${slug} must not be deployed`);
@@ -49,7 +49,7 @@ test('unfinished guides are withheld from the deployed tree and preserved in the
     assert.doesNotMatch(read('guides/index.html'),new RegExp(slug));
     assert.doesNotMatch(read('sitemap.xml'),new RegExp(`guides/${slug}`));
   }
-  assert.ok(read('sitemap.xml').includes(`<loc>${new URL('guides/',config.siteUrl).href}</loc>`));
+  assert.ok(!read('sitemap.xml').includes(`<loc>${new URL('guides/',config.siteUrl).href}</loc>`));
 });
 
 test('robots and sitemap are generated from the configured URL and real indexable routes',()=>{
