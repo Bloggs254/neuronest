@@ -1,5 +1,9 @@
 # NeuroNest changes
 
+## Selected Projects layout preview
+
+Aligned four projects in two columns from 900px, with one column below. Kept all project text and links. Restore the layout from 1dea667 to undo.
+
 ## KodiNest preview
 
 Added KodiNest to Selected Projects with fictional dashboard screenshots, a contact link and updated project list checks. Restore the pre-preview backup at 878122e to undo.
